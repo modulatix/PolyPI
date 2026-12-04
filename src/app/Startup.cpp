@@ -24,7 +24,7 @@ bool startMidi(PlatformImpl& platform, PortConfig& config, const std::string& cl
     platform.midi().setRealtimePriority(rt == "auto" ? -1 : (rt == "off" ? 0 : std::atoi(rt.c_str())));
     std::string kind = cliBackend.empty() ? config.getString("midi", "backend", "auto") : cliBackend;
     if (kind == "auto")
-        kind = midi::alsaAvailable() ? "alsa" : "none";
+        kind = midi::alsaAvailable() ? "alsa" : (midi::coreMidiAvailable() ? "coremidi" : "none");
     platform.midi().load(&config);
     std::unique_ptr<midi::Backend> backend;
     if (kind == "alsa")
@@ -32,6 +32,12 @@ bool startMidi(PlatformImpl& platform, PortConfig& config, const std::string& cl
         backend = midi::createAlsaBackend(config.getBool("midi", "virtual_port", true));
         if (!backend)
             PLOG_W("midi", "this build has no ALSA: MIDI off (try --midi virtual)");
+    }
+    else if (kind == "coremidi")
+    {
+        backend = midi::createCoreMidiBackend(config.getBool("midi", "virtual_port", true));
+        if (!backend)
+            PLOG_W("midi", "this build has no CoreMIDI: MIDI off (try --midi virtual)");
     }
     else if (kind == "virtual")
     {
@@ -55,7 +61,7 @@ bool startMidi(PlatformImpl& platform, PortConfig& config, const std::string& cl
     }
     else if (kind != "none" && kind != "off")
     {
-        PLOG_E(kTag, "unknown MIDI backend '%s' (auto, alsa, virtual or none)", kind.c_str());
+        PLOG_E(kTag, "unknown MIDI backend '%s' (auto, alsa, coremidi, virtual or none)", kind.c_str());
         return false;
     }
     if (backend && !platform.midi().start(std::move(backend)))

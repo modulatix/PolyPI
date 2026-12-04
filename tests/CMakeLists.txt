@@ -25,6 +25,11 @@ polypi_test(polypi_audio_test unit/AudioTest.cpp)
 # polypi_midi_test --unit (ctest) or <card dir> <out dir> with the firmware (scripts/midi_check.sh).
 polypi_test(polypi_midi_test unit/MidiTest.cpp)
 add_test(NAME polypi_midi_unit COMMAND polypi_midi_test --unit)
+# polypi_coremidi_test: the CoreMIDI backend against real CoreMIDI, with made-up virtual devices (macOS).
+if(APPLE)
+  polypi_test(polypi_coremidi_test unit/CoreMidiTest.cpp)
+  add_test(NAME polypi_coremidi_test COMMAND polypi_coremidi_test)
+endif()
 # polypi_plugins_test <card dir> <out dir>: native synths and effects (scripts/plugins_check.sh).
 polypi_test(polypi_plugins_test unit/PluginsTest.cpp)
 target_compile_options(polypi_plugins_test PRIVATE "SHELL:-include ${POLYPI_COMPAT_DIR}/polypi_prefix.h") # Synth.h (tiny::optional)

@@ -9,7 +9,7 @@ namespace polypi
 {
 class PortConfig;
 
-// MIDI: [midi] backend = auto (ALSA on Linux, off elsewhere), alsa, virtual or none (cliBackend: --midi
+// MIDI: [midi] backend = auto (ALSA on Linux, CoreMIDI on macOS), alsa, coremidi, virtual or none (cliBackend: --midi
 // overrides it); the router loads the devices and routes from [midi] and saves them back.
 // False: an unknown backend name (logged). A backend that fails to start only turns MIDI off.
 bool startMidi(PlatformImpl& platform, PortConfig& config, const std::string& cliBackend);

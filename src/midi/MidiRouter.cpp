@@ -31,7 +31,7 @@ constexpr int64_t kRealtimeDedupNs = 2'000'000;
 // The id without the socket: "name:port@usb-1-1.2" -> "name:port".
 std::string nameKey(const std::string& id)
 {
-    const size_t at = id.rfind("@usb-");
+    const size_t at = id.rfind('@'); // "@usb-<socket>" (ALSA), "@cm-<unique id>" (CoreMIDI)
     return at == std::string::npos ? id : id.substr(0, at);
 }
 

@@ -91,11 +91,12 @@ opacity = 35%
 autohide = 0
 
 [midi]
-; MIDI devices and routing (T9, docs/midi.md). Devices and routes are best set in the port menu (F12 > MIDI);
+; MIDI devices and routing (docs/midi.md). Devices and routes are best set in the port menu (F12 > MIDI);
 ; it writes the keys below. A device that is unplugged keeps its settings until it comes back.
-; auto: ALSA sequencer on Linux, none elsewhere; alsa; virtual (made-up devices, to try the menu); none.
+; auto: ALSA sequencer on Linux, CoreMIDI on macOS; alsa; coremidi; virtual (made-up devices, to try the menu); none.
 backend = auto
-; ALSA port "PolyPI" other programs on the Pi can connect to (aconnect); listed as a device too.
+; Our own port "PolyPI" other programs can connect to (ALSA: aconnect; CoreMIDI: a virtual source and
+; destination a DAW sees); listed as a device too.
 virtual_port = on
 ; Send MIDI when the tracker's sound is heard (delayed by the audio queue, a few ms), clock included.
 align_to_audio = on

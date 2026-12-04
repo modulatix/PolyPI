@@ -1,8 +1,8 @@
 // MIDI transport of the port: what the router needs from the system's MIDI - a list of ports
 // (USB MIDI devices, other programs), hot-plug notifications, input and output of complete messages.
 //
-// Implementations: ALSA sequencer (MidiAlsa, Linux), VirtualMidiBackend (MidiVirtual: devices made up
-// by tests or by [midi] virtual_devices, for development on a Mac). No SDL, no firmware.
+// Implementations: ALSA sequencer (MidiAlsa, Linux), CoreMIDI (MidiCoreMidi, macOS), VirtualMidiBackend
+// (MidiVirtual: devices made up by tests or by [midi] virtual_devices). No SDL, no firmware.
 #pragma once
 
 #include <cstddef>
@@ -61,6 +61,11 @@ class Backend
 // (virtualPort; then it is listed as a device too). Null where ALSA is not built in (macOS).
 std::unique_ptr<Backend> createAlsaBackend(bool virtualPort);
 bool alsaAvailable();
+
+// CoreMIDI backend: a client "PolyPI"; with virtualPort also a virtual source and destination "PolyPI" for
+// other programs (listed as a device too). Null where CoreMIDI is not built in (Linux).
+std::unique_ptr<Backend> createCoreMidiBackend(bool virtualPort);
+bool coreMidiAvailable();
 
 } // namespace midi
 } // namespace polypi

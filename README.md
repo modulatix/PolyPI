@@ -66,7 +66,8 @@ cmake --preset host && cmake --build --preset host --target macos_app    # → b
 Drag `build/host/PolyPI.app` to Applications. It runs the tracker in a window (`Cmd+Q` quits), keeps its card in
 `~/PolyPI` (choose another folder with F12 → SD card) and fills a new card with the firmware's system files on its first
 start. Settings: `~/.config/polypi/polypi.ini`; log: `~/Library/Logs/PolyPI.log`. The app bundles SDL3 from Homebrew and
-runs on the macOS version it was built on and later; MIDI on the Mac is not implemented yet.
+runs on the macOS version it was built on and later. USB MIDI devices work through CoreMIDI, and DAWs see a "PolyPI"
+MIDI port.
 
 ## Developing on the Mac
 ```sh

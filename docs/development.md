@@ -46,7 +46,7 @@ Programs land in `build/<preset>/bin`. Useful options: `--sd DIR` (the card), `-
 ## Checks
 | What | How | Time |
 |---|---|---|
-| unit tests (platform, input, files, MIDI, FT81x rendering) | `ctest --preset host` | seconds |
+| unit tests (platform, input, files, MIDI incl. the CoreMIDI backend, FT81x rendering) | `ctest --preset host` | seconds |
 | keyboard, overlays, F12 menu (`tests/keys` scripts) | `scripts/keys_scenario.sh [--shots]` | ~2 min |
 | sound: rendering, recording, export, every demo | `scripts/audio_check.sh [--live] [--projects build/stock-sd]` | ~1–10 min |
 | MIDI: routes, clock, hot-plugging | `scripts/midi_check.sh` | ~1 min |

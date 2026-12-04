@@ -48,7 +48,7 @@ void printUsage(const char* argv0)
       "  --audio-file <f>    WAV output of --audio wav; with sdl, a copy of what the card plays\n"
       "  --audio-in-file <f> play a WAV (16-bit, 44.1 kHz) into the input instead of capturing\n"
       "  --list-audio-devices  print the sound cards and exit\n"
-      "  --midi <backend>    alsa (Linux default), virtual ([midi] virtual_devices) or none\n"
+      "  --midi <backend>    alsa (Linux default), coremidi (macOS default), virtual ([midi] virtual_devices) or none\n"
       "  --dump-frame <file> on exit, save the last screen as a PPM image\n"
       "  --log <file>        also append the log to a file\n"
       "  --log-level <l>     debug, info, warn or error\n"

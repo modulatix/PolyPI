@@ -44,6 +44,11 @@ endif()
 
 find_package(Threads REQUIRED)
 
+if(APPLE)
+  # Keep Spotlight out of the build tree: indexing fresh builds loads the machine and upsets timing checks.
+  file(TOUCH "${CMAKE_BINARY_DIR}/.metadata_never_index")
+endif()
+
 add_subdirectory(src)
 if(POLYPI_BUILD_TESTS)
   enable_testing()

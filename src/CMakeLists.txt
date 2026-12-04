@@ -22,6 +22,7 @@ add_library(polypi_platform STATIC
   input/KeyboardInput.cpp
   input/Keymap.cpp
   midi/MidiAlsa.cpp
+  midi/MidiCoreMidi.cpp
   midi/MidiPorts.cpp
   midi/MidiRouter.cpp
   midi/MidiTime.cpp
@@ -47,6 +48,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(ALSA REQUIRED)
   target_compile_definitions(polypi_platform PRIVATE POLYPI_HAVE_ALSA=1)
   target_link_libraries(polypi_platform PUBLIC ALSA::ALSA)
+elseif(APPLE)
+  target_link_libraries(polypi_platform PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
 endif()
 
 # ---------------------------------------------------------------- polypi (the application, SDL3)

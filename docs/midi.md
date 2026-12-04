@@ -1,6 +1,6 @@
 # MIDI in PolyPI
 
-The tracker drives USB MIDI devices plugged into the Pi (synths, drum machines, controllers) and takes notes and clock
+The tracker drives USB MIDI devices plugged into the Pi or the Mac (synths, drum machines, controllers) and takes notes and clock
 from them. Any number of devices; the routes are set in the PolyPI menu (F12 → MIDI, see `docs/keyboard.md` → "The MIDI
 page") and kept in the `[midi]` section of `polypi.ini`. The firmware core is unchanged.
 
@@ -9,8 +9,8 @@ page") and kept in the `[midi]` section of `polypi.ini`. The firmware core is un
 ```
  firmware (unchanged)                             PolyPI (src/midi)                              system
  ────────────────────                             ─────────────────                              ──────
- UsbMidi  ("USB")  ──┐ sendNoteOn/CC/clock...  ┌─► MidiRouter ── output thread (RT) ──► Backend ──► ALSA sequencer
- UartMidi ("DIN")  ──┘  (audio thread, timer)  │      Out: port → devices             (MidiAlsa)      client "PolyPI"
+ UsbMidi  ("USB")  ──┐ sendNoteOn/CC/clock...  ┌─► MidiRouter ── output thread (RT) ──► Backend ──► ALSA sequencer / CoreMIDI
+ UartMidi ("DIN")  ──┘  (audio thread, timer)  │      Out: port → devices      (MidiAlsa, MidiCoreMidi)  client "PolyPI"
                                                │      channels → devices                             ├─ USB MIDI 1
  midiUpdate() ◄── read() ◄── USB/DIN queues ◄──┘      In / clock master ◄── input thread ◄───────────┼─ USB MIDI 2
  (on the audio thread)                                                                                └─ programs
@@ -33,9 +33,10 @@ page") and kept in the `[midi]` section of `polypi.ini`. The firmware core is un
   `Timer::scheduleMidiClockUs` (`TimerImpl` stamps the event with the planned time even if the pulse fired early, pre-empted
   by the next block). A separate real-time thread sends (Linux `SCHED_FIFO` 72, Mac — Mach time-constraint).
   `[midi] align_to_audio = off` sends at once.
-- **Devices.** The backend lists the ports (hot-plugging — ALSA `PORT_START/EXIT` events). The stable id is
-  `client:port@usb-<USB path>`; the settings (`deviceN`) stay while a device is unplugged and come back when it is plugged
-  into the same socket, or into another socket by name. A device's number N never changes.
+- **Devices.** The backend lists the ports and reports hot-plugging. The stable id is the name plus where the device is:
+  `client:port@usb-<USB path>` (ALSA) or `name@cm-<unique id>` (CoreMIDI, which keeps a device's unique id across
+  reconnects). The settings (`deviceN`) stay while a device is unplugged and come back when it returns; in another
+  socket it is found by name. A device's number N never changes.
 - **Panic** — note off for everything the router believes is sounding, plus Sustain 0 / All Sound Off / All Notes Off on
   all 16 channels of every output. Also done when the program quits.
 
@@ -43,13 +44,20 @@ page") and kept in the `[midi]` section of `polypi.ini`. The firmware core is un
 
 | Value | What |
 |---|---|
-| `auto` (default) | `alsa` on Linux, MIDI off elsewhere |
+| `auto` (default) | `alsa` on Linux, `coremidi` on macOS |
 | `alsa` | the ALSA sequencer: client "PolyPI" with a port "PolyPI" (`virtual_port = on` — other programs can connect to it with `aconnect`; it is listed as "PolyPI port (programs)") |
-| `virtual` | made-up devices `virtual_devices = "Keyboard, Synth"` — to look at the menu on a Mac |
+| `coremidi` | CoreMIDI: client "PolyPI"; with `virtual_port = on` a virtual source and destination "PolyPI" that a DAW (Logic, Ableton…) lists as a MIDI device — listed in the menu as "PolyPI port (programs)" |
+| `virtual` | made-up devices `virtual_devices = "Keyboard, Synth"` — to look at the menu without hardware |
 | `none` | off |
 
-Mac: there is no CoreMIDI backend (the Mac port is not a priority) — `virtual` serves the menu and the automated tests.
-Command line: `polypi --midi alsa|virtual|none`.
+Command line: `polypi --midi alsa|coremidi|virtual|none`.
+
+CoreMIDI details (`src/midi/MidiCoreMidi.cpp`): CoreMIDI's separate sources and destinations are grouped back into
+devices by their entity (the in and out of one USB device); other programs' virtual endpoints are paired by name.
+Offline endpoints (a device CoreMIDI still remembers but that is unplugged) are not listed. Messages travel as Universal
+MIDI Packets (MIDI 1.0 protocol). Hot-plug notifications go to the run loop current when the process created its first
+CoreMIDI client, so the backend creates its client on its own thread with a run loop and must be the process's first
+client.
 
 ## Setting up on a Pi
 
@@ -60,10 +68,17 @@ Command line: `polypi --midi alsa|virtual|none`.
 3. F12 → MIDI: `Out` for the synths, `Clock out` for clock followers, `In` for the keyboard, the clock master; MIDI track
    channels → the synths you want.
 
+## Setting up on a Mac
+
+Plug the device in; it shows up in F12 → MIDI (no driver for class-compliant USB MIDI devices). To play the tracker from
+a DAW or to record its MIDI, use the "PolyPI" port in the DAW's MIDI settings. The tracker side is the same as on the
+Pi: Config → MIDI.
+
 ## Checks
 
 ```bash
 scripts/midi_check.sh                 # polypi_midi_test: router + firmware with two virtual devices
-ctest --preset host                   # includes polypi_midi_unit (the router without the firmware)
+ctest --preset host                   # includes polypi_midi_unit (the router without the firmware) and, on a Mac,
+                                      # polypi_coremidi_test (the CoreMIDI backend with made-up CoreMIDI devices)
 scripts/keys_scenario.sh              # the MIDI page from the keyboard: [midi] saved, the same after a restart
 ```
