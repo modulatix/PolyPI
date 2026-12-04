@@ -7,7 +7,7 @@
 #
 # The Pi presets need the sysroot and the cross-built SDL3 in build/deps: scripts/build_sdl3.sh.
 cmake_minimum_required(VERSION 3.20)
-project(polypi C CXX)
+project(polypi VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # used by scripts/layout_audit.py
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)

@@ -34,6 +34,7 @@ add_library(polypi_platform STATIC
   platform/PlatformImpl.cpp
   platform/Sgtl5000Impl.cpp
   platform/TimerImpl.cpp
+  storage/CardSeed.cpp
   storage/FileSystemImpl.cpp)
 target_include_directories(polypi_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(polypi_platform PUBLIC POLYPI_BUILD_ID="polypi-${POLYPI_GIT_ID}")
@@ -84,4 +85,15 @@ if(NOT APPLE)
   target_link_options(polypi PRIVATE -Wl,--gc-sections)
 else()
   target_link_options(polypi PRIVATE -Wl,-dead_strip)
+endif()
+
+# ---------------------------------------------------------------- PolyPI.app (macOS)
+# cmake --build --preset host --target macos_app  ->  build/host/PolyPI.app (scripts/make_macos_app.sh)
+if(APPLE)
+  add_custom_target(macos_app
+    COMMAND bash "${CMAKE_SOURCE_DIR}/scripts/make_macos_app.sh" "$<TARGET_FILE:polypi>" "${CMAKE_BINARY_DIR}"
+            "${PROJECT_VERSION}"
+    DEPENDS polypi
+    COMMENT "Packing PolyPI.app"
+    VERBATIM)
 endif()

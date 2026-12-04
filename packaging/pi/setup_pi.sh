@@ -1,16 +1,21 @@
 #!/bin/sh
 # One-time system setup of a Raspberry Pi for PolyPI. scripts/deploy_pi.sh copies this next to
 # polypi and runs it with sudo; it can also be run by hand on the Pi:
-#   sudo ~/polypi/pi/setup_pi.sh [--user pi] [--dir ~pi/polypi] [--service] [--start] [--uninstall]
+#   sudo ~/polypi/pi/setup_pi.sh [--user pi] [--dir ~pi/polypi] [--service] [--start] [--console] [--uninstall]
 #     (no option)   packages, groups, real-time limit, Pi defaults in polypi.ini
 #     --service     also install and enable polypi.service: the tracker on tty1 at every boot
 #     --start       start the service now (stops the login prompt on tty1)
-#     --uninstall   remove the service and give tty1 its login prompt back (files stay)
+#     --console     Raspberry Pi OS with a desktop: boot to the console instead (default target
+#                   multi-user.target), and with --start stop the running desktop now. A desktop holds
+#                   the screen (DRM master), so PolyPI on tty1 cannot open it.
+#     --uninstall   remove the service and give tty1 its login prompt back (files stay); after
+#                   --console, the desktop comes back at the next boot
 set -eu
 USER_NAME="${SUDO_USER:-pi}"
 DIR=""
 SERVICE=0
 START=0
+CONSOLE=0
 UNINSTALL=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -18,6 +23,7 @@ while [ $# -gt 0 ]; do
     --dir) DIR="$2"; shift 2 ;;
     --service) SERVICE=1; shift ;;
     --start) START=1; shift ;;
+    --console) CONSOLE=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -27,6 +33,8 @@ HOME_DIR="$(getent passwd "$USER_NAME" | cut -d: -f6)"
 [ -n "$HOME_DIR" ] || { echo "no user $USER_NAME" >&2; exit 1; }
 [ -n "$DIR" ] || DIR="$HOME_DIR/polypi"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# The default target before --console, to give the desktop back on --uninstall.
+SAVED_TARGET=/usr/local/lib/polypi/default-target
 
 if [ "$UNINSTALL" = 1 ]; then
   systemctl disable --now polypi.service 2>/dev/null || true
@@ -35,6 +43,11 @@ if [ "$UNINSTALL" = 1 ]; then
   systemctl enable getty@tty1.service
   systemctl start getty@tty1.service
   echo "polypi.service removed, login prompt back on tty1"
+  if [ -f "$SAVED_TARGET" ]; then
+    systemctl set-default "$(cat "$SAVED_TARGET")"
+    rm -f "$SAVED_TARGET"
+    echo "boot target $(systemctl get-default) again (the desktop comes back at the next boot)"
+  fi
   exit 0
 fi
 
@@ -96,6 +109,28 @@ if [ "$SERVICE" = 1 ]; then
   systemctl enable polypi.service
   echo "polypi.service enabled: PolyPI starts on tty1 at boot"
 fi
+
+# ---- a desktop (Raspberry Pi OS with desktop: lightdm + labwc on VT7) keeps DRM master on the screen,
+# so KMSDRM on tty1 fails with "No available video device". PolyPI needs the console to itself.
+desktop=0
+systemctl is-enabled display-manager.service >/dev/null 2>&1 &&
+  [ "$(systemctl get-default)" = graphical.target ] && desktop=1
+if [ "$CONSOLE" = 1 ]; then
+  if [ "$desktop" = 1 ]; then
+    systemctl get-default > "$SAVED_TARGET"
+    systemctl set-default multi-user.target
+    echo "boot to the console (multi-user.target): the desktop no longer starts; --uninstall brings it back"
+  fi
+  if [ "$START" = 1 ] && systemctl is-active display-manager.service >/dev/null 2>&1; then
+    systemctl stop display-manager.service
+    echo "desktop stopped"
+  fi
+elif [ "$desktop" = 1 ] && { [ "$SERVICE" = 1 ] || [ "$START" = 1 ]; }; then
+  echo "WARNING: this system boots to a desktop ($(systemctl show -p Id --value display-manager.service))." >&2
+  echo "  The desktop holds the screen, so PolyPI on tty1 gets \"No available video device\"." >&2
+  echo "  Boot to the console: run this script again with --console (or install Raspberry Pi OS Lite)." >&2
+fi
+
 if [ "$START" = 1 ]; then
   systemctl restart polypi.service
   echo "polypi.service started"

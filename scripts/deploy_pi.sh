@@ -2,7 +2,7 @@
 # Cross-builds PolyPI for the Raspberry Pi and installs it over ssh.
 #
 #   scripts/deploy_pi.sh [--host pi@IP] [--arch armhf|arm64] [--sd DIR | --no-sd] [--no-build]
-#                      [--service] [--start] [--no-setup] [--tests]
+#                      [--service] [--start] [--console] [--no-setup] [--tests]
 #     --host      ssh target, e.g. pi@192.168.1.20 (default: $PI_HOST or PI_HOST in local.env); key login
 #     --arch      armhf (32-bit Raspberry Pi OS, Pi 2 and later; default) or arm64 (64-bit OS, Pi 3+)
 #     --sd DIR    card contents to copy into ~/PolyPI on the Pi (default build/stock-sd if it exists,
@@ -11,6 +11,8 @@
 #     --no-build  copy what is already built
 #     --service   install polypi.service: the tracker on tty1 at every boot (packaging/pi/setup_pi.sh)
 #     --start     (re)start the service now
+#     --console   Raspberry Pi OS with a desktop: boot to the console instead (the desktop holds the
+#                 screen); with --start the running desktop is stopped now (setup_pi.sh --console)
 #     --no-setup  only copy files (no sudo): binary, libSDL3, tools, card
 #     --tests     also copy the test programs (polypi_*_test, ft81x_bench)
 #
@@ -28,6 +30,7 @@ NO_SD=0
 BUILD=1
 SERVICE=0
 START=0
+CONSOLE=0
 SETUP=1
 TESTS=0
 while [ $# -gt 0 ]; do
@@ -39,9 +42,10 @@ while [ $# -gt 0 ]; do
     --no-build) BUILD=0; shift ;;
     --service) SERVICE=1; shift ;;
     --start) START=1; shift ;;
+    --console) CONSOLE=1; shift ;;
     --no-setup) SETUP=0; shift ;;
     --tests) TESTS=1; shift ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -86,6 +90,7 @@ if [ "$SETUP" = 1 ]; then
   opts=""
   [ "$SERVICE" = 1 ] && opts="$opts --service"
   [ "$START" = 1 ] && opts="$opts --start"
+  [ "$CONSOLE" = 1 ] && opts="$opts --console"
   "${SSH[@]}" "sudo -n ~/polypi/pi/setup_pi.sh --user \$(id -un) --dir \$HOME/polypi $opts"
 fi
 echo "done: ssh $HOST '~/polypi/polypi'   (or: sudo systemctl start polypi)"

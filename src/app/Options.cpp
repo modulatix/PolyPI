@@ -326,6 +326,11 @@ void resolveLog(const Args& args, const PortConfig& config, Settings& settings)
     if (!parseLogLevel(level, settings.logLevel))
         PLOG_W(kTag, "unknown log level '%s'", level.c_str());
     settings.logFile = args.logFile.empty() ? config.getPath("log", "file") : expandUser(args.logFile);
+#ifdef __APPLE__
+    // Started from the Finder (the macOS app): no terminal to read stderr, so keep a log file.
+    if (settings.logFile.empty() && !::isatty(STDERR_FILENO))
+        settings.logFile = homeDir() + "/Library/Logs/PolyPI.log";
+#endif
 }
 
 bool resolveSettings(const Args& args, const PortConfig& config, Settings& s)

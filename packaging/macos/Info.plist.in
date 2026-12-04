@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>PolyPI</string>
+	<key>CFBundleDisplayName</key>
+	<string>PolyPI</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.modulatix.polypi</string>
+	<key>CFBundleExecutable</key>
+	<string>polypi</string>
+	<key>CFBundleIconFile</key>
+	<string>PolyPI</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>@MINOS@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>PolyPI records samples from the audio input (Sample Rec).</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>PolyPI: MIT License. Polyend Tracker CE firmware: see its license.</string>
+</dict>
+</plist>

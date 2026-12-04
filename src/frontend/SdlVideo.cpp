@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace polypi
@@ -106,6 +107,13 @@ bool SdlVideo::init(const Options& options)
     {
         PLOG_E(kTag, "SDL_Init(VIDEO) failed: %s (no display? run with --display ft81x for headless)",
                SDL_GetError());
+#if defined(__linux__)
+        // On the console KMSDRM needs DRM master, which a desktop on another VT keeps (Raspberry Pi
+        // OS with desktop: lightdm + labwc), so the screen looks absent although it is connected.
+        if (std::getenv("WAYLAND_DISPLAY") == nullptr && std::getenv("DISPLAY") == nullptr)
+            PLOG_E(kTag, "on the console the screen is free only when no desktop holds it: boot to the "
+                         "console (setup_pi.sh --console, docs/raspberry-pi.md)");
+#endif
         return false;
     }
     sdlInitialized = true;

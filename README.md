@@ -59,6 +59,15 @@ Run the same command again after changing the code: it rebuilds and updates only
 The keys are in [docs/keyboard.md](docs/keyboard.md); **F1** shows them on screen, **F12** opens the PolyPI settings
 (SD card folder, screen, sound, pads, MIDI). Projects and samples live in `~/PolyPI` on the Pi.
 
+## The Mac app
+```sh
+cmake --preset host && cmake --build --preset host --target macos_app    # → build/host/PolyPI.app
+```
+Drag `build/host/PolyPI.app` to Applications. It runs the tracker in a window (`Cmd+Q` quits), keeps its card in
+`~/PolyPI` (choose another folder with F12 → SD card) and fills a new card with the firmware's system files on its first
+start. Settings: `~/.config/polypi/polypi.ini`; log: `~/Library/Logs/PolyPI.log`. The app bundles SDL3 from Homebrew and
+runs on the macOS version it was built on and later; MIDI on the Mac is not implemented yet.
+
 ## Developing on the Mac
 ```sh
 cmake --preset host && cmake --build --preset host && ctest --preset host
@@ -73,7 +82,7 @@ Presets: `host` (this Mac), `rpi-armhf` (Pi, 32-bit OS), `rpi-arm64` (Pi, 64-bit
 | `src/` | PolyPI's code by subsystem: `core/` (building the firmware), `platform/`, `storage/`, `audio/`, `midi/`, `input/`, `config/`, `native/` (synths and effects), `ft81x/` (screen chip emulation), `frontend/` (SDL3, settings menu), `app/` |
 | `tests/` | `unit/` (C++), `keys/` (keyboard scripts), `ft81x/` (render tests), `tools/` |
 | `patches/` | changes to the Polyend sources, applied at build time |
-| `packaging/` | what is installed on the Pi: setup script, systemd service, example `polypi.ini` |
+| `packaging/` | what is installed on the Pi (setup script, systemd service, example `polypi.ini`) and the macOS app files (`Info.plist`, icon) |
 | `scripts/` | SDL3 and sysroot build, deploy to the Pi, automated checks |
 | `cmake/` | cross-compilation toolchains (Homebrew clang + lld + sysroot) |
 | `docs/` | documentation ([index](docs/README.md)) |
