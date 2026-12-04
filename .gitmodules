@@ -1,0 +1,6 @@
+[submodule "external/SDL"]
+	path = external/SDL
+	url = https://github.com/libsdl-org/SDL.git
+[submodule "external/tracker-ce"]
+	path = external/tracker-ce
+	url = https://github.com/polyend/tracker-ce.git

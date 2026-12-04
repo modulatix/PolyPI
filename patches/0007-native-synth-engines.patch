@@ -1,0 +1,122 @@
+--- a/core/synth/Synth.cpp
++++ b/core/synth/Synth.cpp
+@@ -120,6 +120,15 @@
+ static constexpr auto kPatchNameFormat = "%02d-%02d "; // TT-PP type-program
+ static constexpr auto kPatchNameTypeLen = 3;           // 2 chars of type idx + '-'
+ 
++#ifdef PLATFORM_RPI
++// PolyPI: .psyn binaries are Cortex-M7 code; open-source engines are linked in (src/native)
++namespace polypi
++{
++std::unique_ptr<polysynth::FileSystem> makeNativeSynthsFileSystem(
++  std::unique_ptr<polysynth::FileSystem> cardFolder);
++}
++#endif
++
+ // required because of forward declarations of polysynth classes in the header
+ Synth::Synth() = default;
+ Synth::~Synth() = default;
+@@ -151,7 +160,12 @@
+     SdPaths::ensureDir(filesystem, patchesDir);
+     SdPaths::ensureDir(filesystem, samplesDir);
+ 
++#ifdef PLATFORM_RPI
++    auto synthsAdapter =
++      polypi::makeNativeSynthsFileSystem(std::make_unique<FileSystemAdapter>(synthsDir, filesystem));
++#else
+     auto synthsAdapter = std::make_unique<FileSystemAdapter>(synthsDir, filesystem);
++#endif
+     synth->addFileSystem(polysynth::Synth::FileSystemId::kSynths, std::move(synthsAdapter));
+     synth->addFileSystem(
+       polysynth::Synth::FileSystemId::kPatches,
+--- a/synth/source/synths/PsynLoader.cpp
++++ b/synth/source/synths/PsynLoader.cpp
+@@ -18,6 +18,14 @@
+ #include <string>
+ #include <vector>
+ 
++#ifdef PLATFORM_RPI
++// PolyPI: the "image" is a stub; the engine itself is linked in (src/native/NativeSynths.cpp)
++namespace polypi
++{
++PsynEntryFn nativePsynEntry(const char* codeName);
++}
++#endif
++
+ namespace polysynth
+ {
+ 
+@@ -388,7 +396,7 @@
+ 
+ void syncInstructionCache([[maybe_unused]] void* addr, [[maybe_unused]] size_t size)
+ {
+-#if defined(__arm__) || defined(__thumb__)
++#if (defined(__arm__) || defined(__thumb__)) && !defined(PLATFORM_RPI)
+     asm volatile("dsb 0xf" ::: "memory");
+     asm volatile("isb 0xf" ::: "memory");
+ 
+@@ -1329,8 +1337,13 @@
+ 
+         // Call psyn_plugin_entry(&s_hostApi) first so psyn_bridge::g_host is initialized
+         // before any .init_array static constructors run.
++#ifdef PLATFORM_RPI
++        PsynEntryFn entryFn = polypi::nativePsynEntry(rec.header.code_name);
++        const PsynPluginApi* api = entryFn != nullptr ? entryFn(&s_hostApi) : nullptr;
++#else
+         auto entryFn = reinterpret_cast<PsynEntryFn>((baseAddr + rec.header.entry_offset) | 1u);
+         const PsynPluginApi* api = entryFn(&s_hostApi);
++#endif
+         if (api == nullptr)
+         {
+             s_arena.free(imageBase);
+--- a/synth-plugin-sdk/include/psyn/psyn_cpp_bridge.h
++++ b/synth-plugin-sdk/include/psyn/psyn_cpp_bridge.h
+@@ -209,6 +209,7 @@
+ #include "PolySynth/sdk/InstrumentVoice.h"
+ #endif
+ 
++#ifndef PLATFORM_RPI // PolyPI: the host links the real polysynth::Musicology
+ namespace polysynth
+ {
+ #if __has_include("PolySynth/musicology/Musicology.h")
+@@ -252,12 +253,16 @@
+ }
+ #endif
+ } // namespace polysynth
++#endif // !PLATFORM_RPI
+ 
+ namespace psyn_bridge
+ {
+ inline const PsynHostApi* g_host = nullptr;
+ } // namespace psyn_bridge
+ 
++#ifndef PLATFORM_RPI
++/* PolyPI: engines are linked into the host natively, so the bare-metal runtime below (heap routed to
++ * the plugin arena, libc/newlib stubs, global operator new/delete) must not replace the host's. */
+ /* Route all plugin heap allocations into the host's external SDRAM slot pool */
+ extern "C" {
+ inline void* psyn_malloc(size_t size)
+@@ -448,6 +453,7 @@
+ {
+     psyn_free(ptr);
+ }
++#endif // !PLATFORM_RPI
+ 
+ namespace psyn_bridge
+ {
+--- a/util/3rdparty/enum_util.h
++++ b/util/3rdparty/enum_util.h
+@@ -57,7 +57,13 @@
+ #endif
+     {
+         constexpr std::string_view token = extractValueToken<T, static_cast<T>(Value)>();
++#ifdef PLATFORM_RPI
++        // PolyPI: clang names an enumerator of an anonymous namespace "ns::(anonymous namespace)::E::k"
++        // (the SDK synth engines' param enums); only a leading '(' means a value without a name: "(E)5".
++        return !token.empty() && token.front() != '(';
++#else
+         return !token.empty() && token.find('(') == std::string_view::npos;
++#endif
+     }
+ }
+ 

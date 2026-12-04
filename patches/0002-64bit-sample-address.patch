@@ -1,0 +1,52 @@
+diff --git a/core/FileManager/fileManagerInstrument.cpp b/core/FileManager/fileManagerInstrument.cpp
+index 577587d..346b66c 100644
+--- a/core/FileManager/fileManagerInstrument.cpp
++++ b/core/FileManager/fileManagerInstrument.cpp
+@@ -1034,7 +1034,7 @@ bool cFileManager::saveInstrumentToPtiFile(uint8_t idx, const char* destPath)
+         return ok;
+     }
+ 
+-    const uint8_t* dataSource = reinterpret_cast<const uint8_t*>(srcInstr.sample.address);
++    const uint8_t* dataSource = reinterpret_cast<const uint8_t*>(static_cast<const int16_t*>(srcInstr.sample.address));
+     if (dataSource == nullptr)
+     {
+         return false;
+diff --git a/core/FileManager/fileTransfer.cpp b/core/FileManager/fileTransfer.cpp
+index e3978d8..53f8db8 100644
+--- a/core/FileManager/fileTransfer.cpp
++++ b/core/FileManager/fileTransfer.cpp
+@@ -1587,7 +1587,7 @@ static void findFreeSampleRamScratchStereo(uint32_t channels,
+                              mtProject.sampleMemory[i].address[strSampleMemory::Channel::kLeft])
+                             ? 2
+                             : 1;
+-            uint8_t* endPtr = reinterpret_cast<uint8_t*>(mtProject.instrument[i].sample.address) +
++            uint8_t* endPtr = reinterpret_cast<uint8_t*>(static_cast<int16_t*>(mtProject.instrument[i].sample.address)) +
+                               frames * ch * sizeof(int16_t);
+             if (endPtr > scratchStart)
+             {
+diff --git a/core/source/mtStructs.h b/core/source/mtStructs.h
+index e7432d1..cae2693 100644
+--- a/core/source/mtStructs.h
++++ b/core/source/mtStructs.h
+@@ -4,6 +4,9 @@
+ #include "config.h"
+ #include "mtEnvelopeGenerator.h"
+ #include <stdint.h>
++#ifdef PLATFORM_RPI
++#include "SamplePtr32.h"
++#endif
+ 
+ //=====================================================================
+ //=====================================================================
+@@ -605,7 +608,11 @@ struct strInstrument
+         uint8_t type; //;
+         char file_name[32];
+ 
++#if defined(PLATFORM_RPI) && UINTPTR_MAX > 0xFFFFFFFFu
++        SamplePtr32 address; // 4 bytes on 64-bit hosts too: keeps the 372-byte file layout
++#else
+         int16_t* address;
++#endif
+         uint32_t length; // = 0;
+ 
+         uint16_t wavetable_window_size; // = 2048;

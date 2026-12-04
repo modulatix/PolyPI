@@ -1,0 +1,87 @@
+diff --git a/core/AudioEngine/mtAudioEngine.cpp b/core/AudioEngine/mtAudioEngine.cpp
+index 956eeba..d2a06e4 100644
+--- a/core/AudioEngine/mtAudioEngine.cpp
++++ b/core/AudioEngine/mtAudioEngine.cpp
+@@ -1614,7 +1614,7 @@ playerEngine::playerEngine()
+ {
+     // bazuje na zadeklarowanych wyzej obiektach silnika i na tym ze obiekty playerEngine beda
+     // umieszczone w tablicy(instrumentPlayer) na tej podstawie jest wyznaczany index(nChannel)
+-    nChannel = ((uint32_t)this - (uint32_t)instrumentPlayer) / sizeof(playerEngine);
++    nChannel = ((uintptr_t)this - (uintptr_t)instrumentPlayer) / sizeof(playerEngine);
+ 
+     for (int channel = 0; channel < AudioVoice::VoiceChannels::kChannelsCount; channel++)
+     {
+diff --git a/core/FileManager/mtFileManagerOldVersionRecovery.cpp b/core/FileManager/mtFileManagerOldVersionRecovery.cpp
+index 888a260..4bf8bd6 100644
+--- a/core/FileManager/mtFileManagerOldVersionRecovery.cpp
++++ b/core/FileManager/mtFileManagerOldVersionRecovery.cpp
+@@ -103,11 +103,11 @@ static void recoveryProjectVersion1()
+     memcpy(&tmp, receivedProject, sizeof(tmp));
+ 
+     uint32_t bytesShift =
+-      (uint32_t)&receivedProject->values.limiterAttack - (uint32_t)&receivedProject->values;
++      (uintptr_t)&receivedProject->values.limiterAttack - (uintptr_t)&receivedProject->values;
+     uint32_t bytesToCopy = sizeof(strMtValues) - bytesShift - 1;
+ 
+     memcpy((uint8_t*)&receivedProject->values.limiterAttack,
+-           (uint8_t*)(((uint32_t)&tmp.values.limiterAttack) - 4),
++           (uint8_t*)(((uintptr_t)&tmp.values.limiterAttack) - 4),
+            bytesToCopy);
+     receivedProject->values.delayFeedback = 50;
+     receivedProject->values.delayTime = 500;
+diff --git a/core/source/mtConfig.cpp b/core/source/mtConfig.cpp
+index 8cba055..d26bfa1 100644
+--- a/core/source/mtConfig.cpp
++++ b/core/source/mtConfig.cpp
+@@ -105,32 +105,32 @@ void forceSaveConfig()
+     //		writedSize += eepromStructsSizes[i];
+     //	}
+ 
+-    configManager->writeData(((uint32_t)&mtConfig.header - (uint32_t)&mtConfig),
++    configManager->writeData(((uintptr_t)&mtConfig.header - (uintptr_t)&mtConfig),
+                              &mtConfig.header,
+                              sizeof(mtConfig.header));
+-    configManager->writeData(((uint32_t)&mtConfig.audioCodecConfig - (uint32_t)&mtConfig),
++    configManager->writeData(((uintptr_t)&mtConfig.audioCodecConfig - (uintptr_t)&mtConfig),
+                              &mtConfig.audioCodecConfig,
+                              sizeof(mtConfig.audioCodecConfig));
+-    configManager->writeData(((uint32_t)&mtConfig.firmware - (uint32_t)&mtConfig),
++    configManager->writeData(((uintptr_t)&mtConfig.firmware - (uintptr_t)&mtConfig),
+                              &mtConfig.firmware,
+                              sizeof(mtConfig.firmware));
+     configManager->writeData(
+-      ((uint32_t)&mtConfig.midi - (uint32_t)&mtConfig), &mtConfig.midi, sizeof(mtConfig.midi));
+-    configManager->writeData(((uint32_t)&mtConfig.values - (uint32_t)&mtConfig),
++      ((uintptr_t)&mtConfig.midi - (uintptr_t)&mtConfig), &mtConfig.midi, sizeof(mtConfig.midi));
++    configManager->writeData(((uintptr_t)&mtConfig.values - (uintptr_t)&mtConfig),
+                              &mtConfig.values,
+                              sizeof(mtConfig.values));
+-    configManager->writeData(((uint32_t)&mtConfig.general - (uint32_t)&mtConfig),
++    configManager->writeData(((uintptr_t)&mtConfig.general - (uintptr_t)&mtConfig),
+                              &mtConfig.general,
+                              sizeof(mtConfig.general));
+-    configManager->writeData(((uint32_t)&mtConfig.interface - (uint32_t)&mtConfig),
++    configManager->writeData(((uintptr_t)&mtConfig.interface - (uintptr_t)&mtConfig),
+                              &mtConfig.interface,
+                              sizeof(mtConfig.interface));
+-    configManager->writeData(((uint32_t)&mtConfig.metronome - (uint32_t)&mtConfig),
++    configManager->writeData(((uintptr_t)&mtConfig.metronome - (uintptr_t)&mtConfig),
+                              &mtConfig.metronome,
+                              sizeof(mtConfig.metronome));
+     configManager->writeData(
+-      ((uint32_t)&mtConfig.debug - (uint32_t)&mtConfig), &mtConfig.debug, sizeof(mtConfig.debug));
+-    configManager->writeData(((uint32_t)&mtConfig.common - (uint32_t)&mtConfig),
++      ((uintptr_t)&mtConfig.debug - (uintptr_t)&mtConfig), &mtConfig.debug, sizeof(mtConfig.debug));
++    configManager->writeData(((uintptr_t)&mtConfig.common - (uintptr_t)&mtConfig),
+                              &mtConfig.common,
+                              sizeof(mtConfig.common));
+ }
+@@ -171,7 +171,7 @@ void readConfig()
+                                    : sizeof(mtConfig);
+ 
+         // pierwsza pozycja do odczytu podstruktury
+-        offsetToRead = ((uint32_t)eepromStructsPtr[0] - (uint32_t)&mtConfig); // start+header
++        offsetToRead = ((uintptr_t)eepromStructsPtr[0] - (uintptr_t)&mtConfig); // start+header
+ 
+         for (uint8_t i = 0; i < eepromStructsCount; i++)
+         {

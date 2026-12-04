@@ -1,0 +1,83 @@
+diff --git a/core/libs/Audio/Polyverb/util.h b/core/libs/Audio/Polyverb/util.h
+index 2168ab6..250b182 100644
+--- a/core/libs/Audio/Polyverb/util.h
++++ b/core/libs/Audio/Polyverb/util.h
+@@ -38,7 +38,11 @@
+ inline int32_t Clip16(int32_t x)
+ {
+     int32_t result;
++#ifdef PLATFORM_RPI
++    result = x > 32767 ? 32767 : (x < -32768 ? -32768 : x);
++#else
+     __asm("ssat %0, %1, %2" : "=r"(result) : "I"(16), "r"(x));
++#endif
+     return result;
+ }
+ 
+diff --git a/core/libs/NewDisplay/displayStructs.h b/core/libs/NewDisplay/displayStructs.h
+index c76915c..0f2a93c 100644
+--- a/core/libs/NewDisplay/displayStructs.h
++++ b/core/libs/NewDisplay/displayStructs.h
+@@ -9,10 +9,14 @@ class cDisplayControl;
+ class cDebugLog;
+ class cDisplay;
+ 
++#ifdef PLATFORM_RPI
++#include <string.h> // glibc declares memcpy with __THROW; a bare redeclaration conflicts
++#else
+ extern "C"
+ {
+     extern void* memcpy(void* dst, const void* src, size_t count);
+ }
++#endif
+ 
+ // #########################################################################
+ //							DEFINICJE
+diff --git a/core/source/Profiler.cpp b/core/source/Profiler.cpp
+index 8f4f837..9a0c9f5 100644
+--- a/core/source/Profiler.cpp
++++ b/core/source/Profiler.cpp
+@@ -2,7 +2,9 @@
+ #include "config.h"
+ #include "limits.h"
+ #include "log.h"
++#ifndef PLATFORM_RPI
+ #include "malloc.h"
++#endif
+ #include <polyassert.h>
+ 
+ #include "Platform.h"
+@@ -21,6 +23,11 @@ Profiler* Profiler::instance = nullptr;
+ 
+ void Profiler::init()
+ {
++#ifdef PLATFORM_RPI
++    // Hosted OS: no sbrk arena to pre-claim (and overcommit would make the loop below endless).
++    resetMeasuringAudio();
++}
++#else
+     // allocate and then free all available memory for malloc to claim all space
+     // from sbrk, so that mallinfo data includes all of it
+ 
+@@ -51,15 +58,20 @@ void Profiler::init()
+ 
+     resetMeasuringAudio();
+ }
++#endif
+ 
+ size_t Profiler::freeRamBytes()
+ {
++#ifdef PLATFORM_RPI
++    return 0; // debug screen only
++#else
+     return mallinfo().fordblks;
++#endif
+ }
+ 
+ size_t Profiler::maxStackBytes()
+ {
+-#ifdef PLATFORM_IMX
++#if defined(PLATFORM_IMX) && !defined(PLATFORM_RPI)
+     const uint8_t* base = (uint8_t*)&_vStackBase;
+     const uint8_t* top = (uint8_t*)&_vStackTop;
+ 

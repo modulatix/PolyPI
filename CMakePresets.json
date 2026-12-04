@@ -1,0 +1,37 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "host",
+      "inherits": "base",
+      "displayName": "This computer (macOS / Linux), window"
+    },
+    {
+      "name": "rpi-armhf",
+      "inherits": "base",
+      "displayName": "Raspberry Pi, 32-bit OS (Pi 2 and later)",
+      "toolchainFile": "${sourceDir}/cmake/rpi-armhf.cmake"
+    },
+    {
+      "name": "rpi-arm64",
+      "inherits": "base",
+      "displayName": "Raspberry Pi, 64-bit OS (Pi 3 and later)",
+      "toolchainFile": "${sourceDir}/cmake/rpi-arm64.cmake"
+    }
+  ],
+  "buildPresets": [
+    { "name": "host", "configurePreset": "host" },
+    { "name": "rpi-armhf", "configurePreset": "rpi-armhf" },
+    { "name": "rpi-arm64", "configurePreset": "rpi-arm64" }
+  ],
+  "testPresets": [
+    { "name": "host", "configurePreset": "host", "output": { "outputOnFailure": true } }
+  ]
+}

@@ -1,0 +1,198 @@
+diff --git a/core/interface/sampleRecorder/fSampleRec.cpp b/core/interface/sampleRecorder/fSampleRec.cpp
+index 70ddc3d..ff6a4e0 100644
+--- a/core/interface/sampleRecorder/fSampleRec.cpp
++++ b/core/interface/sampleRecorder/fSampleRec.cpp
+@@ -1462,9 +1462,9 @@ static void functDeleteBackspace(uint8_t state)
+                 switch (SR->selectedPlace)
+                 {
+                     case 0: SR->setDefaultSource(); break;
+-                    case SR->RADIO_COL1: SR->setDefaultRadioFreq(); break;
+-                    case SR->GAIN_COL: SR->setDefaultGain(); break;
+-                    case SR->MONITOR_COL: SR->setDefaultMonitorEnable(); break;
++                    case cSampleRecorder::RADIO_COL1: SR->setDefaultRadioFreq(); break;
++                    case cSampleRecorder::GAIN_COL: SR->setDefaultGain(); break;
++                    case cSampleRecorder::MONITOR_COL: SR->setDefaultMonitorEnable(); break;
+                     default: break;
+                 }
+             }
+@@ -2020,11 +2020,11 @@ static void functEncoder(int16_t value)
+                 SR->changeSourceSelection(interfaceGlobals.invertValForList ? -value : value);
+                 break;
+             }
+-            case SR->RADIO_COL1: SR->changeRadioFreqBar(value); break;
+-            case SR->RADIO_COL2: break;
+-            case SR->RADIO_COL3: break;
+-            case SR->GAIN_COL: SR->changeGainBar(value); break;
+-            case SR->MONITOR_COL:
++            case cSampleRecorder::RADIO_COL1: SR->changeRadioFreqBar(value); break;
++            case cSampleRecorder::RADIO_COL2: break;
++            case cSampleRecorder::RADIO_COL3: break;
++            case cSampleRecorder::GAIN_COL: SR->changeGainBar(value); break;
++            case cSampleRecorder::MONITOR_COL:
+             {
+                 SR->changeMonitorSelection(interfaceGlobals.invertValForList ? -value : value);
+                 break;
+@@ -2095,8 +2095,8 @@ static void functLeft()
+     {
+         switch (SR->selectedPlace)
+         {
+-            case SR->LEVEL_COL:
+-            case SR->GAIN_COL:
++            case cSampleRecorder::LEVEL_COL:
++            case cSampleRecorder::GAIN_COL:
+             {
+                 if (SR->recorderConfig.source == cSampleRecorder::sourceTypeRadio)
+                     SR->selectedPlace = SR->RADIO_COL1;
+@@ -2104,10 +2104,10 @@ static void functLeft()
+                     SR->selectedPlace = 0;
+                 break;
+             }
+-            case SR->RADIO_COL1:
+-            case SR->RADIO_COL2:
+-            case SR->RADIO_COL3: SR->selectedPlace = 0; break;
+-            case SR->MONITOR_COL: SR->selectedPlace = SR->GAIN_COL; break;
++            case cSampleRecorder::RADIO_COL1:
++            case cSampleRecorder::RADIO_COL2:
++            case cSampleRecorder::RADIO_COL3: SR->selectedPlace = 0; break;
++            case cSampleRecorder::MONITOR_COL: SR->selectedPlace = SR->GAIN_COL; break;
+             default: SR->selectedPlace = 0; break;
+         }
+ 
+@@ -2170,7 +2170,7 @@ static void functRight()
+                     SR->selectedPlace = SR->GAIN_COL;
+                 break;
+             }
+-            case SR->GAIN_COL:
++            case cSampleRecorder::GAIN_COL:
+             {
+                 if (SR->isMonitorListVisible())
+                 {
+@@ -2178,11 +2178,11 @@ static void functRight()
+                 }
+                 break;
+             }
+-            case SR->RADIO_COL1:
+-            case SR->RADIO_COL2:
+-            case SR->RADIO_COL3:
+-            case SR->LEVEL_COL: SR->selectedPlace = SR->GAIN_COL; break;
+-            case SR->MONITOR_COL: break;
++            case cSampleRecorder::RADIO_COL1:
++            case cSampleRecorder::RADIO_COL2:
++            case cSampleRecorder::RADIO_COL3:
++            case cSampleRecorder::LEVEL_COL: SR->selectedPlace = SR->GAIN_COL; break;
++            case cSampleRecorder::MONITOR_COL: break;
+             default: SR->selectedPlace = SR->MONITOR_COL; break;
+         }
+ 
+@@ -2238,11 +2238,11 @@ static void functUp()
+         switch (SR->selectedPlace)
+         {
+             case 0: SR->changeSourceSelection(-1); break;
+-            case SR->RADIO_COL1: SR->changeRadioFreqBar(1); break;
+-            case SR->RADIO_COL2: break;
+-            case SR->RADIO_COL3: break;
+-            case SR->GAIN_COL: SR->changeGainBar(1); break;
+-            case SR->MONITOR_COL: SR->changeMonitorSelection(-1); break;
++            case cSampleRecorder::RADIO_COL1: SR->changeRadioFreqBar(1); break;
++            case cSampleRecorder::RADIO_COL2: break;
++            case cSampleRecorder::RADIO_COL3: break;
++            case cSampleRecorder::GAIN_COL: SR->changeGainBar(1); break;
++            case cSampleRecorder::MONITOR_COL: SR->changeMonitorSelection(-1); break;
+             default: break;
+         }
+     }
+@@ -2280,11 +2280,11 @@ static void functDown()
+         switch (SR->selectedPlace)
+         {
+             case 0: SR->changeSourceSelection(1); break;
+-            case SR->RADIO_COL1: SR->changeRadioFreqBar(-1); break;
+-            case SR->RADIO_COL2: break;
+-            case SR->RADIO_COL3: break;
+-            case SR->GAIN_COL: SR->changeGainBar(-1); break;
+-            case SR->MONITOR_COL: SR->changeMonitorSelection(1); break;
++            case cSampleRecorder::RADIO_COL1: SR->changeRadioFreqBar(-1); break;
++            case cSampleRecorder::RADIO_COL2: break;
++            case cSampleRecorder::RADIO_COL3: break;
++            case cSampleRecorder::GAIN_COL: SR->changeGainBar(-1); break;
++            case cSampleRecorder::MONITOR_COL: SR->changeMonitorSelection(1); break;
+         }
+     }
+ }
+diff --git a/core/libs/NewDisplay/textBox.cpp b/core/libs/NewDisplay/textBox.cpp
+index a510231..9affc8b 100644
+--- a/core/libs/NewDisplay/textBox.cpp
++++ b/core/libs/NewDisplay/textBox.cpp
+@@ -209,7 +209,7 @@ int16_t cTextBox::getNextLineLength()
+          whiteCharCounter++)
+     {
+ 
+-        char* enter_pos = strchr(temp_pos, '\n');
++        const char* enter_pos = strchr(temp_pos, '\n');
+         bool enterNotFound = (enter_pos == nullptr);
+         enterPositionIdx =
+           last_length + (enterNotFound ? (strlen(position)) : (uint16_t)(enter_pos - temp_pos));
+@@ -217,7 +217,7 @@ int16_t cTextBox::getNextLineLength()
+         if (!enterPositionIdx)
+             return 0;
+ 
+-        char* space_pos = strchr(temp_pos, ' ');
++        const char* space_pos = strchr(temp_pos, ' ');
+         bool spaceNotFound = (space_pos == nullptr);
+         spacePositionIdx =
+           last_length + (spaceNotFound ? (strlen(position)) : (uint16_t)(space_pos - temp_pos));
+diff --git a/synth/source/SynthImpl.cpp b/synth/source/SynthImpl.cpp
+index 5143051..8834905 100644
+--- a/synth/source/SynthImpl.cpp
++++ b/synth/source/SynthImpl.cpp
+@@ -24,8 +24,10 @@
+ 
+ // Using shared_ptr extensively in the audio thread,
+ // don't want them to use locks
++#if defined(__GLIBCXX__) // libstdc++ only (the macOS host build uses libc++, whose shared_ptr is lock-free)
+ static_assert(__gnu_cxx::__default_lock_policy == __gnu_cxx::_S_single ||
+               __gnu_cxx::__default_lock_policy == __gnu_cxx::_S_atomic);
++#endif
+ 
+ namespace polysynth
+ {
+diff --git a/synth/source/synths/synths_utils.h b/synth/source/synths/synths_utils.h
+index 26bd763..a188b80 100644
+--- a/synth/source/synths/synths_utils.h
++++ b/synth/source/synths/synths_utils.h
+@@ -522,8 +522,8 @@ inline Patch::Metadata::Param createLfoSyncedFreqParam(const Patch& patch, const
+         .displayName = "Ratio",
+         .defaultValue = isSync ? 0 : 10,
+         .minValue = 0,
+-        .maxValue =
+-          isSync ? static_cast<Patch::paramvalue_short_t>(kTimeBasePulseCount.size() - 1) : 100,
++        .maxValue = static_cast<Patch::paramvalue_short_t>(
++          isSync ? static_cast<Patch::paramvalue_short_t>(kTimeBasePulseCount.size() - 1) : 100),
+         .editCurve = isSync ? Patch::Metadata::Param::Curve::kLinear
+                             : Patch::Metadata::Param::Curve::kExponentialSteep,
+         .isEnum = isSync,
+diff --git a/util/3rdparty/enum_util.h b/util/3rdparty/enum_util.h
+index 51a53b6..3b47391 100644
+--- a/util/3rdparty/enum_util.h
++++ b/util/3rdparty/enum_util.h
+@@ -46,8 +46,19 @@ constexpr std::string_view extractValueToken()
+ template<typename T, int Value>
+ constexpr bool isEnumeratorValid()
+ {
+-    constexpr std::string_view token = extractValueToken<T, static_cast<T>(Value)>();
+-    return !token.empty() && token.find('(') == std::string_view::npos;
++#if defined(__clang__)
++    // clang (>= 16) rejects converting a value outside the range of an enum without a fixed
++    // underlying type in a constant expression. Such a value cannot be an enumerator anyway.
++    if constexpr (!requires { typename std::integral_constant<T, static_cast<T>(Value)>; })
++    {
++        return false;
++    }
++    else
++#endif
++    {
++        constexpr std::string_view token = extractValueToken<T, static_cast<T>(Value)>();
++        return !token.empty() && token.find('(') == std::string_view::npos;
++    }
+ }
+ 
+ template<typename T, int Current, int Limit>

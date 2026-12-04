@@ -1,0 +1,28 @@
+# Open the first stock demo project ("Arcologies - Ask The Stars" on the stock card) from the File
+# screen and play its song for a minute. Run the same way on the Mac (polypi --audio wav: reference
+# WAV) and on the Pi (scripts/pi_keys.py while polypi plays through HDMI, the grabber records):
+# scripts/pi_check.sh compares the two.
+wait 3000
+tap F10
+wait 600
+tap 2                       # Open
+wait 1500
+shot ${OUT}/demo-browser.png
+tap DOWN                    # past "/.."
+wait 400
+tap 8                       # Open
+wait 1500
+shot ${OUT}/demo-ask.png
+tap 7                       # Don't Save, if it asks
+wait 8000
+tap F3                      # Song
+wait 800
+shot ${OUT}/demo-song.png
+log play
+tap SPACE
+wait 60000
+log stop
+tap SPACE
+wait 1000
+shot ${OUT}/demo-end.png
+quit

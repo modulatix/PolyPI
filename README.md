@@ -1,0 +1,97 @@
+# PolyPI — Polyend Tracker CE on a Raspberry Pi
+
+PolyPI runs the [Polyend Tracker CE](https://github.com/polyend/tracker-ce) firmware (Tracker+ feature set) on a
+Raspberry Pi 2 or newer as an ordinary Linux program: the screen goes to HDMI through KMSDRM (no desktop needed),
+sound goes through ALSA, and the whole tracker is played from a USB keyboard — no mouse.
+
+The Polyend sources are not modified: they are a git submodule, and the few changes PolyPI needs are patches applied
+at build time.
+
+## How installing works
+
+Everything is built on a Mac and pushed to the Pi over SSH. **Nothing is downloaded or compiled on the Pi**, and
+no PolyPI file has to be copied there by hand: `scripts/deploy_pi.sh` runs **on the Mac**, cross-compiles PolyPI,
+copies the program, its files and an SD-card folder to the Pi, and then runs the setup script it just copied there.
+
+```text
+ Mac (this repository)                                    Raspberry Pi (Raspberry Pi OS Lite)
+ ─────────────────────                                    ───────────────────────────────────
+ scripts/build_sdl3.sh   once: Pi sysroot + SDL3
+ scripts/deploy_pi.sh    cross-build ──── ssh/rsync ───▶  ~/polypi/          program, libSDL3, setup files
+                                                          ~/PolyPI/          the "SD card" (projects, samples)
+                                         ssh sudo ─────▶  ~/polypi/pi/setup_pi.sh
+                                                            packages, groups, settings, polypi.service
+                                                          on every boot: the tracker on the HDMI screen
+```
+
+## Quick start
+
+### 1. Prepare the Pi
+1. Write **Raspberry Pi OS Lite** with Raspberry Pi Imager — 32-bit for a Pi 2, 32- or 64-bit for a Pi 3/4/5.
+   In the Imager's settings set a host name, a user, the network, and **SSH with public-key authentication**
+   (paste your Mac's `~/.ssh/id_ed25519.pub`; create it with `ssh-keygen -t ed25519` if you have none).
+2. Connect an HDMI screen (16:9 is fine), a USB keyboard and sound (HDMI, the 3.5 mm jack or a USB sound card).
+3. Check from the Mac: `ssh pi@<pi-address> hostname` must answer without a password.
+4. The setup step needs `sudo` **without a password** (Raspberry Pi OS used to ship like that). If yours asks for one:
+   ```sh
+   ssh -t pi@<pi-address> 'echo "pi ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/010_pi-nopasswd && sudo visudo -c'
+   ```
+   Or skip it and run the setup yourself — see [docs/raspberry-pi.md](docs/raspberry-pi.md).
+
+### 2. Prepare the Mac (Apple Silicon)
+```sh
+brew install llvm lld cmake ninja pkgconf sdl3
+git clone <this repository> PolyPI && cd PolyPI
+git submodule update --init          # external/tracker-ce (Polyend) and external/SDL
+scripts/build_sdl3.sh armhf          # once: Debian sysroot + SDL3 for the Pi (arm64 for a 64-bit OS)
+```
+
+### 3. Install on the Pi
+```sh
+cp local.env.example local.env       # once: set PI_HOST=pi@<pi-address> (git ignores local.env)
+scripts/deploy_pi.sh --service --start                             # add --arch arm64 for a 64-bit OS
+```
+(`--host pi@<pi-address>` works too, without `local.env`.)
+The tracker appears on the Pi's screen and from now on starts by itself at every boot.
+Run the same command again after changing the code: it rebuilds and updates only what changed.
+
+### 4. Play
+The keys are in [docs/keyboard.md](docs/keyboard.md); **F1** shows them on screen, **F12** opens the PolyPI settings
+(SD card folder, screen, sound, pads, MIDI). Projects and samples live in `~/PolyPI` on the Pi.
+
+## Developing on the Mac
+```sh
+cmake --preset host && cmake --build --preset host && ctest --preset host
+build/host/bin/polypi            # the tracker in a window; --help lists every option
+```
+Presets: `host` (this Mac), `rpi-armhf` (Pi, 32-bit OS), `rpi-arm64` (Pi, 64-bit OS); programs land in
+`build/<preset>/bin`. Checks and conventions: [docs/development.md](docs/development.md).
+
+## Repository layout
+| Path | Contents |
+|---|---|
+| `src/` | PolyPI's code by subsystem: `core/` (building the firmware), `platform/`, `storage/`, `audio/`, `midi/`, `input/`, `config/`, `native/` (synths and effects), `ft81x/` (screen chip emulation), `frontend/` (SDL3, settings menu), `app/` |
+| `tests/` | `unit/` (C++), `keys/` (keyboard scripts), `ft81x/` (render tests), `tools/` |
+| `patches/` | changes to the Polyend sources, applied at build time |
+| `packaging/` | what is installed on the Pi: setup script, systemd service, example `polypi.ini` |
+| `scripts/` | SDL3 and sysroot build, deploy to the Pi, automated checks |
+| `cmake/` | cross-compilation toolchains (Homebrew clang + lld + sysroot) |
+| `docs/` | documentation ([index](docs/README.md)) |
+| `external/` | submodules: `tracker-ce` (Polyend, read-only), `SDL` |
+| `build/` | everything generated (not in git) |
+
+## License
+PolyPI's own code — everything in this repository except what is listed below — is under the **MIT License**
+(`LICENSE`).
+
+Not covered by that:
+| Path | License |
+|---|---|
+| `external/tracker-ce` (the Polyend firmware, a submodule) and the files that `patches/` change | MIT with Polyend's restriction on commercial hardware clones — `external/tracker-ce/LICENSE` |
+| `external/SDL` (submodule) | zlib |
+| `src/ft81x/third_party/stb_image.h` | public domain / MIT (choose either) |
+| `src/ft81x/third_party/font8x8.h` | zlib (from SDL; the glyphs are public domain) |
+
+A PolyPI program contains the Polyend firmware, so whoever distributes it is bound by Polyend's license as well — in
+particular by its ban on commercial hardware clones (`external/tracker-ce/LICENSE`, part 2). PolyPI is a personal,
+non-commercial port.

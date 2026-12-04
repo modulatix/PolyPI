@@ -1,0 +1,39 @@
+diff --git a/core/libs/Audio/effect_polyverb.cpp b/core/libs/Audio/effect_polyverb.cpp
+index 8fd31f4..825ef1c 100644
+--- a/core/libs/Audio/effect_polyverb.cpp
++++ b/core/libs/Audio/effect_polyverb.cpp
+@@ -7,7 +7,11 @@
+ extern uint16_t externalRamReverbBuff[];
+ #ifdef PLATFORM_IMX
+ // Place buffer E (8 of 12 reads and 8 of 11 writes per reverb sample) in internal SRAM on i.MX.
++#ifdef PLATFORM_RPI
++static uint16_t internalRamReverbBuff[16384];
++#else
+ static uint16_t internalRamReverbBuff[16384] __attribute__((section(".noinit")));
++#endif
+ #else
+ // On MK66 keep buffer E in external SDRAM to preserve internal heap/stack headroom.
+ static __NOINIT(EXTERNAL_RAM) uint16_t internalRamReverbBuff[16384];
+diff --git a/core/source/Tracker.cpp b/core/source/Tracker.cpp
+index 7741bc1..2c7e680 100644
+--- a/core/source/Tracker.cpp
++++ b/core/source/Tracker.cpp
+@@ -19,10 +19,18 @@
+ 
+ //-----------------------------------  EXTERNAL RAM CONFIGURATION --------------------------------
+ // clang-format off
++#ifdef PLATFORM_RPI
++// Plain (zero-initialised) .bss on a hosted OS; pages are only committed when touched.
++alignas(32) int16_t externalRamSampleMemory[SAMPLE_MEMORY_SIZE / 2];
++alignas(32) int16_t externalRamDelayBuff[DELAY_MEMORY_SIZE / 2];
++alignas(32) uint16_t externalRamReverbBuff[REVERB_MEMORY_SIZE / 2];
++alignas(32) uint8_t externalRamScratchBuff[SHARED_SCRATCH_MEMORY_SIZE];
++#else
+ __attribute__((section(".sample_memory"), used)) int16_t externalRamSampleMemory[SAMPLE_MEMORY_SIZE / 2];
+ __attribute__((section(".delay_memory"), used)) int16_t externalRamDelayBuff[DELAY_MEMORY_SIZE / 2];
+ __attribute__((section(".reverb_memory"), used)) uint16_t externalRamReverbBuff[REVERB_MEMORY_SIZE / 2];
+ __attribute__((section(".scratch_memory"), aligned(32), used)) uint8_t externalRamScratchBuff[SHARED_SCRATCH_MEMORY_SIZE];
++#endif
+ 
+ // clang-format on
+ int16_t* externalRamEffectsBuff = externalRamSampleMemory + (EDIT_BUFF_OFFSET / 2);

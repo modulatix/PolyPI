@@ -1,0 +1,9 @@
+# After menu-sd.keys, a fresh start must come up on the card chosen in the menu (card-b): the
+# Open Project browser shows its extra project where card A had none.
+wait 2500
+tap F10
+wait 400
+tap 2
+wait 700
+frame ${OUT}/b-open.ppm
+quit

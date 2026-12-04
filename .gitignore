@@ -1,0 +1,18 @@
+# Generated: everything the build makes lives in build/ (incl. build/deps: sysroots, cross-built SDL3)
+build/
+*.log
+
+# Local, not part of the repository:
+# machine settings for scripts/ (PI_HOST; see local.env.example)
+local.env
+# notes for the AI assistant working in this checkout
+CLAUDE.md
+# working notes (what is not verified yet, ideas) and the work-log archive
+docs/roadmap.md
+docs/history/
+# git history backups (git bundle)
+*.bundle
+
+# Local editor / OS files
+.vscode/
+.DS_Store

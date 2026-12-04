@@ -1,0 +1,28 @@
+# Screen and pad settings from the port menu apply at once and are saved
+# (scripts/keys_scenario.sh compares the result with a restart: menu-settings-restart.keys).
+wait 2500
+caps on
+wait 300
+shot ${OUT}/before.png
+caps off
+tap F12
+wait 200
+# Screen: fit letterbox -> integer, filter pixelart -> linear
+tap TAB RIGHT DOWN RIGHT RIGHT
+# Sound: buffer 256 -> 512 (after restart)
+tap TAB DOWN DOWN DOWN RIGHT
+wait 200
+shot ${OUT}/menu-sound-changed.png
+# Pads: grid top -> bottom, opacity 35% -> 50%, autohide off -> 30 s (typed)
+tap TAB RIGHT DOWN RIGHT RIGHT RIGHT DOWN ENTER CTRL+BACKSPACE
+type 30
+tap ENTER
+wait 200
+shot ${OUT}/menu-pads-changed.png
+tap F12
+wait 300
+caps on
+wait 300
+shot ${OUT}/after.png
+caps off
+quit

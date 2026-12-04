@@ -1,0 +1,10 @@
+# After a restart the MIDI page shows the devices and routes saved by menu-midi.keys.
+wait 2500
+tap F12
+wait 300
+repeat 4 tap TAB
+wait 400
+shot ${OUT}/midi-after.png
+tap ESC
+wait 200
+quit

@@ -1,0 +1,147 @@
+; PolyPI port settings (polypi.ini).
+;
+; polypi reads the first of these that exists:
+;   --config <file>, /boot/firmware/polypi.ini, ~/.config/polypi/polypi.ini, /etc/polypi.ini
+; /boot/firmware is the Pi's FAT boot partition: the file can be edited from any PC with a card reader.
+; The port's settings menu (F12) saves changes back into the same file, keeping comments and unknown keys:
+; [storage] root, [video] fit/filter/fullscreen, [audio] device/input_device/input/buffer, [pads].
+;
+; Syntax: [section], key = value, whole-line comments with ; or #. Names are case-insensitive.
+; Put a value in "quotes" to keep spaces at its ends. A leading ~/ in paths means the home directory.
+; Command-line options override the file (polypi --help).
+
+[storage]
+; Directory that plays the tracker's SD card. --sd <dir> overrides it. Default: ~/PolyPI (created if
+; missing; ~/PolyPI-SD if ~/PolyPI is the PolyPI source tree). A configured directory is not created:
+; while it is missing (USB stick not mounted) the tracker sees "no card" and picks it up when it appears.
+; Relative paths are relative to the home directory. Fill it with scripts/fill_sd.sh.
+root =
+
+[system]
+; Private state of the port: the firmware's own config (config.bin, same bytes as on the device).
+state_dir = ~/.polypi
+
+[video]
+; sdl: the emulated FT812 screen in a window (desktop) or on the whole display (KMSDRM on the Pi);
+; ft81x: emulate the screen without a window (headless, --dump-frame); null: draw nothing.
+; --display overrides it.
+display = sdl
+; How the 800x480 picture fills the screen (--fit): letterbox (keep 5:3, bars at the sides on 16:9),
+; integer (whole multiples only, borders all round), stretch (fill everything, ~6% distortion on 16:9).
+fit = letterbox
+; Scaling filter (--filter): pixelart (crisp, even pixels at fractional scales), nearest, linear.
+filter = pixelart
+; auto: fullscreen on the console (KMSDRM), a window on a desktop. on/off (--fullscreen/--windowed).
+fullscreen = auto
+; Initial window size in pixels (--window).
+window = 1600x960
+; SDL video driver, empty = SDL's choice (kmsdrm on the Pi console). --driver overrides it.
+driver =
+; Wait for the vertical blank when presenting (on/off).
+vsync = on
+; Dim the picture by the backlight level the firmware sets (on/off).
+backlight = on
+; Threads that render the emulated screen (1..8; --render-threads). Rendering is memory-bound on a Pi 2:
+; 4 threads save only ~20% there (docs/raspberry-pi.md); worth it on a Pi 3/4.
+render_threads = 1
+
+[audio]
+; sdl: the sound card through SDL3 (ALSA on the Pi, CoreAudio on the Mac); wav: write --audio-file at
+; the card's pace (tests); null: run the audio engine in real time and discard the sound; none: no audio
+; thread. --audio overrides it. Details: docs/audio.md.
+driver = sdl
+; Playback / capture device: empty or "default", an index or a part of the name as printed by
+; polypi --list-audio-devices. --audio-device / --audio-input-device override them.
+; On Linux (ALSA) the outputs also go by name: hdmi (hdmi2: the Pi 4's second port), jack (the 3.5 mm
+; output), usb (the first USB sound card), card:<id> (a card from /proc/asound/cards), alsa:<pcm> (any
+; ALSA PCM, aplay -L). Use these on the Pi: SDL's own list opens raw hw: devices, which the Pi's HDMI
+; refuses. A named card that is missing (no HDMI monitor, USB card unplugged) falls back to the default.
+; scripts/deploy_pi.sh sets device = hdmi if it is empty.
+device =
+input_device =
+; Record from the capture device (Sample Rec, line-in monitor): on/off. --audio-input / --no-audio-input.
+input = on
+; Device buffer in frames (32..4096). Latency = buffer + queue (buffer rounded up to 128 + 128).
+; --audio-buffer overrides it.
+buffer = 256
+; Real-time priority (SCHED_FIFO) of the audio render thread on Linux: auto (70), off, or 1..99.
+; Without the right to it polypi warns and runs at normal priority (see docs/audio.md).
+rt_priority = auto
+; Linux: run the audio render thread and the main loop on this one CPU (-1: off). With rt_priority this
+; reproduces the device's interrupt model exactly (the main loop is frozen while a block renders).
+pin_core = -1
+; SDL audio driver (alsa, coreaudio, ...); empty: SDL's choice.
+sdl_driver =
+
+[log]
+; debug, info, warn or error. --log-level overrides it.
+level = info
+; Also append the log to this file (empty: stderr only). --log overrides it.
+file =
+
+[pads]
+; The 4x12 pad grid on screen, shown only while the pads layer is on (Caps Lock / right Alt):
+; bottom / top: translucent over the bottom / top quarter of the tracker screen (any fit mode);
+; side: in the free areas around the screen (letterbox/integer), never over it; off: only in the F1 help.
+; --pads-overlay overrides it.
+overlay = top
+; Opacity of the unlit pads (lit/pressed pads and labels are stronger): 35%, 0.35 or 35.
+opacity = 35%
+; Hide the grid after this many seconds without keys in the pads layer (0: never).
+autohide = 0
+
+[midi]
+; MIDI devices and routing (T9, docs/midi.md). Devices and routes are best set in the port menu (F12 > MIDI);
+; it writes the keys below. A device that is unplugged keeps its settings until it comes back.
+; auto: ALSA sequencer on Linux, none elsewhere; alsa; virtual (made-up devices, to try the menu); none.
+backend = auto
+; ALSA port "PolyPI" other programs on the Pi can connect to (aconnect); listed as a device too.
+virtual_port = on
+; Send MIDI when the tracker's sound is heard (delayed by the audio queue, a few ms), clock included.
+align_to_audio = on
+; Real-time priority of the MIDI output thread (Linux SCHED_FIFO): auto (72), off or 1..99.
+rt_priority = auto
+; With backend = virtual: the devices to make up.
+;virtual_devices = Keyboard, Synth
+; Written by the menu (device numbers are stable). deviceN = ALSA "client:port" @ USB socket;
+; .in: off, usb or din (the tracker port its notes/CC/program changes arrive on); .out: none, usb, din or
+; "usb din" (tracker ports whose output goes to it); .clock: clock + start/stop to it.
+; chN: devices (numbers) for MIDI channel N, missing = every device by its .out; clock_master: clock and
+; transport in only from this device, or none.
+;device1 = KeyStep 32:KeyStep 32 MIDI 1@usb-1-1.2
+;device1.name = KeyStep 32
+;device1.in = usb
+;device1.out = usb
+;device1.clock = off
+;ch2 = 1
+;clock_master = 1
+
+[keys]
+; Keyboard layout (docs/keyboard.md has the full default table; polypi --print-keymap prints the
+; layout in use). Only the actions you list change; the rest keep their defaults.
+;   action = KEY [KEY...]     alternatives separated by spaces or commas; "none" = no key
+;   KEY    = [CTRL+][ALT+][GUI+]NAME: A..Z, 0..9, F1..F12, UP DOWN LEFT RIGHT, SPACE ENTER BACKSPACE
+;            TAB ESC INSERT DELETE HOME END PAGEUP PAGEDOWN CAPSLOCK, MINUS EQUALS LBRACKET RBRACKET
+;            BACKSLASH SEMICOLON APOSTROPHE GRAVE COMMA PERIOD SLASH NONUSBACKSLASH, KP_0..KP_9
+;            KP_PLUS KP_MINUS KP_ENTER..., LSHIFT RSHIFT LCTRL RCTRL LALT RALT LGUI RGUI
+; Keys are physical positions (a US QWERTY layout's names), whatever layout the system uses.
+; Shift is never part of a chord: it is the tracker's Shift button, held together with other keys.
+; Examples:
+;play = SPACE KP_ENTER
+;master = M GRAVE
+; menu opens the port settings menu (default F12); quit leaves PolyPI.
+;menu = F12
+;pad46 = RSHIFT
+; Pads layer: pads_lock toggles it (CAPSLOCK follows the Caps Lock light), pads_hold while held,
+; pads_escape held inside it makes every key do its main-layer job (LALT+Q/A turn the encoder).
+;pads_lock = CAPSLOCK
+;pads_hold = RALT
+;pads_escape = LALT
+; Encoder (Q/A) auto-repeat: delay (ms), start and top rate (clicks/s), ramp time (ms); the big step
+; (CTRL+Q/A) and its repeat rate. The firmware's own acceleration still applies on top.
+;encoder_repeat_delay = 400
+;encoder_repeat_rate = 12
+;encoder_repeat_max_rate = 30
+;encoder_repeat_ramp = 2000
+;encoder_big_step = 10
+;encoder_big_repeat_rate = 8

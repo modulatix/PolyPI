@@ -1,0 +1,45 @@
+# The MIDI page of the port menu (F12) with two virtual devices ([midi] backend = virtual,
+# virtual_devices = "Keyboard, Synth"), keyboard only:
+#   Keyboard: In USB (default), Out off, clock master
+#   Synth:    In off, Out USB, Clock out on; MIDI channel 2 -> Synth only
+# then Panic. scripts/keys_scenario.sh checks [midi] in polypi.ini and the picture after a restart.
+wait 2500
+tap F12
+wait 300
+repeat 4 tap TAB
+wait 300
+shot ${OUT}/midi-page.png
+# rows: 1 Keyboard: In Out Clock; 2 Synth: In Out Clock; Clock master; Ch 1..16; Panic
+tap DOWN
+tap LEFT
+tap DOWN
+tap DOWN
+tap LEFT
+tap DOWN
+tap DOWN
+tap ENTER
+tap DOWN
+tap RIGHT
+wait 200
+shot ${OUT}/midi-devices.png
+repeat 2 tap DOWN
+tap ENTER
+wait 200
+tap DOWN
+tap RIGHT
+wait 200
+shot ${OUT}/midi-channel-pick.png
+tap ENTER
+wait 200
+shot ${OUT}/midi-channels.png
+repeat 15 tap DOWN
+tap ENTER
+wait 300
+shot ${OUT}/midi-panic.png
+# back to the top of the page: compared with the page after a restart (menu-midi-restart.keys)
+tap HOME
+wait 400
+shot ${OUT}/midi-after.png
+tap ESC
+wait 200
+quit

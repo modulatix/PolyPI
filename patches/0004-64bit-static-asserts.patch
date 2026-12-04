@@ -1,0 +1,36 @@
+diff --git a/core/interface/sampleImporter/fSampleImport.cpp b/core/interface/sampleImporter/fSampleImport.cpp
+index 6eff358..491f352 100644
+--- a/core/interface/sampleImporter/fSampleImport.cpp
++++ b/core/interface/sampleImporter/fSampleImport.cpp
+@@ -49,9 +49,14 @@ static constexpr uint32_t kFileNamesPoolBytes =
+ 
+ static_assert(kSampleLoaderScratchBaseOffset >= kSdStreamReservedBytes,
+               "Sample Loader scratch overlaps sdStream audio preview buffer");
++#if !defined(PLATFORM_RPI) || UINTPTR_MAX == 0xFFFFFFFFu
+ static_assert(kExplorerPtrsBytes == 32 * 1024, "Expected 32 KB pointer table");
+ static_assert(kFileSelectionBytes == 8 * 1024, "Expected 8 KB selection bitmap");
+ static_assert(kFileNamesPoolBytes == 408 * 1024, "Expected 408 KB packed string pool");
++#else
++// 64-bit: 8-byte pointers take 64 KB of the scratch area, the string pool shrinks to 376 KB.
++static_assert(kExplorerPtrsBytes == 64 * 1024 && kFileNamesPoolBytes == 376 * 1024);
++#endif
+ static_assert(kSampleLoaderScratchBaseOffset + kTotalSampleLoaderScratchBytes <=
+                 SHARED_SCRATCH_MEMORY_SIZE,
+               "Sample Loader scratch exceeds SHARED_SCRATCH_MEMORY_SIZE");
+diff --git a/synth/source/synths/PsynLoader.cpp b/synth/source/synths/PsynLoader.cpp
+index d46554a..1a184de 100644
+--- a/synth/source/synths/PsynLoader.cpp
++++ b/synth/source/synths/PsynLoader.cpp
+@@ -40,7 +40,12 @@ class ArenaAllocator
+         int32_t ownerPluginIdx;
+         uint32_t pad;
+     };
++#if defined(PLATFORM_RPI) && UINTPTR_MAX > 0xFFFFFFFFu
++    // 64-bit: size_t + two pointers = 24 bytes, so the header rounds up to 64 (still a multiple of 32).
++    static_assert(sizeof(BlockHeader) == 64, "BlockHeader must be 64 bytes on 64-bit hosts");
++#else
+     static_assert(sizeof(BlockHeader) == 32, "BlockHeader must be 32 bytes");
++#endif
+ 
+     static constexpr uint32_t kBlockMagic = 0x5053424Cu; // "PSBL"
+ 

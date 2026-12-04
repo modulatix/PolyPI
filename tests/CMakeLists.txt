@@ -1,0 +1,60 @@
+# PolyPI tests.
+#   unit/   C++ test programs (ctest runs the self-contained ones; the others take a card directory and are
+#           driven by scripts/*_check.sh)
+#   keys/   key scripts for the scripted keyboard checks (polypi --keys, scripts/pi_keys.py on the Pi)
+#   ft81x/  FT81x renderer tests (reference PNGs) and benchmark
+#   tools/  helper programs for checks on the Pi
+set(POLYPI_COMPAT_DIR "${CMAKE_SOURCE_DIR}/src/core/compat")
+
+function(polypi_test name)
+  add_executable(${name} ${ARGN})
+  target_compile_options(${name} PRIVATE -fno-exceptions -fno-rtti)
+  target_link_libraries(${name} PRIVATE polypi_platform tracker_core)
+endfunction()
+
+polypi_test(polypi_platform_tests unit/PlatformTests.cpp)
+add_test(NAME polypi_platform_tests COMMAND polypi_platform_tests)
+polypi_test(polypi_input_tests unit/InputTests.cpp)
+add_test(NAME polypi_input_tests COMMAND polypi_input_tests)
+polypi_test(polypi_fs_tests unit/FileSystemTests.cpp)
+add_test(NAME polypi_fs_tests COMMAND polypi_fs_tests)
+# polypi_project_test <card dir>: create, save and reopen a project with the firmware.
+polypi_test(polypi_project_test unit/ProjectTest.cpp)
+# polypi_audio_test <card dir> <out dir>: the audio pipeline with the firmware (scripts/audio_check.sh).
+polypi_test(polypi_audio_test unit/AudioTest.cpp)
+# polypi_midi_test --unit (ctest) or <card dir> <out dir> with the firmware (scripts/midi_check.sh).
+polypi_test(polypi_midi_test unit/MidiTest.cpp)
+add_test(NAME polypi_midi_unit COMMAND polypi_midi_test --unit)
+# polypi_plugins_test <card dir> <out dir>: native synths and effects (scripts/plugins_check.sh).
+polypi_test(polypi_plugins_test unit/PluginsTest.cpp)
+target_compile_options(polypi_plugins_test PRIVATE "SHELL:-include ${POLYPI_COMPAT_DIR}/polypi_prefix.h") # Synth.h (tiny::optional)
+
+# ---------------------------------------------------------------- ft81x
+# Drawn with the firmware's own display-list builder, fonts and images, compiled from the Tracker sources.
+set(_ui "${TRACKER_CE_DIR}/core/libs")
+add_library(ft81x_tracker_ui STATIC
+  "${_ui}/FT812/DisplayList.cpp"
+  "${_ui}/NewDisplay/CompressionRLE.cpp"
+  "${_ui}/fonts/RobotoMono-Bold_17_L4.cpp"
+  "${_ui}/fonts/RobotoMono-Light_14_L4.cpp"
+  "${_ui}/fonts/RobotoMono-Light_17_L4.cpp"
+  "${_ui}/fonts/RobotoMono-Regular_12_L4.cpp"
+  "${_ui}/fonts/RobotoMono-Regular_14_L4.cpp"
+  "${_ui}/images/poly_logo_160x172_L8.cpp")
+target_include_directories(ft81x_tracker_ui PUBLIC
+  "${_ui}" "${_ui}/FT812" "${_ui}/NewDisplay" "${_ui}/fonts" "${_ui}/images")
+target_compile_features(ft81x_tracker_ui PUBLIC cxx_std_20)
+
+add_executable(ft81x_tests ft81x/RenderTests.cpp ft81x/Scenes.cpp)
+target_link_libraries(ft81x_tests PRIVATE ft81x ft81x_tracker_ui)
+target_compile_definitions(ft81x_tests PRIVATE FT81X_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/ft81x/data")
+add_test(NAME ft81x_tests COMMAND ft81x_tests "${CMAKE_CURRENT_BINARY_DIR}/ft81x-output")
+
+add_executable(ft81x_bench ft81x/Bench.cpp ft81x/Scenes.cpp)
+target_link_libraries(ft81x_bench PRIVATE ft81x ft81x_tracker_ui)
+
+# ---------------------------------------------------------------- Pi helpers
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Virtual keyboard for scripted checks on the Pi (scripts/pi_keys.py drives it over ssh).
+  add_executable(polypi_uinput tools/polypi_uinput.c)
+endif()

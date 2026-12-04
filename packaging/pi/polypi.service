@@ -1,0 +1,40 @@
+# PolyPI on the Pi's console. Installed by setup_pi.sh with @USER@/@HOME@/@DIR@ filled in.
+# It takes tty1 instead of the login prompt (an "autologin" that starts the tracker): a logind session
+# on seat0 (PAMName=login) gives access to the display, keyboard and sound; the tty is muted for the
+# keyboard by SDL, so keys do not reach a shell. Quitting PolyPI (or its power-off) brings the
+# login prompt back; a crash or the firmware's reset restarts it. Logs: journalctl -t polypi (the process
+# lives in its login session's scope, so -u polypi shows only systemd's own lines).
+[Unit]
+Description=PolyPI - Polyend Tracker CE on the console
+After=systemd-user-sessions.service plymouth-quit-wait.service sound.target
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=@USER@
+SupplementaryGroups=audio video render input
+WorkingDirectory=@HOME@
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=polypi
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=HOME=@HOME@ XDG_SESSION_TYPE=tty XDG_SESSION_CLASS=user XDG_SEAT=seat0 XDG_VTNR=1
+EnvironmentFile=-/etc/default/polypi
+# Real-time scheduling for the audio render and MIDI threads ([audio] rt_priority, [midi] rt_priority).
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
+ExecStartPre=+/usr/local/lib/polypi/governor.sh
+ExecStart=@DIR@/polypi $POLYPI_ARGS
+ExecStopPost=+/usr/local/lib/polypi/stopped.sh
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

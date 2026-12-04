@@ -1,0 +1,7 @@
+# The same view as the end of menu-settings.keys, after a restart (settings from polypi.ini).
+wait 2500
+caps on
+wait 300
+shot ${OUT}/after.png
+caps off
+quit

@@ -1,0 +1,15 @@
+# The pad grid over the screen hides after [pads] autohide seconds without pad keys
+# (scripts/keys_scenario.sh runs it with autohide = 1 and compares with overlay = off).
+wait 2500
+tap F2
+wait 400
+caps on
+wait 300
+shot ${OUT}/shown.png
+wait 1500
+shot ${OUT}/hidden.png
+tap Q
+wait 300
+shot ${OUT}/again.png
+caps off
+quit

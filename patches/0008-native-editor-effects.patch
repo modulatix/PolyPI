@@ -1,0 +1,59 @@
+--- a/core/effector/ptfx_loader.cpp
++++ b/core/effector/ptfx_loader.cpp
+@@ -11,6 +11,17 @@
+ 
+ extern uint8_t externalRamScratchBuff[];
+ 
++#ifdef PLATFORM_RPI
++// PolyPI: .ptfx code is Cortex-M; editor-fx-sdk effects are linked in (src/native/NativeEffects.cpp)
++namespace polypi
++{
++bool resolveNativePtfx(const PtfxHeader& header,
++                       PtfxInitFunc& outInit,
++                       PtfxSetParamFunc& outSetParam,
++                       PtfxProcessBlockFunc& outProcessBlock);
++}
++#endif
++
+ static uint32_t s_secondarySampleFrames = 0;
+ static uint8_t s_secondarySampleChannels = 0;
+ static char s_selectedFilePaths[12][kMaxFilePathLen + 1]{};
+@@ -397,7 +408,7 @@
+     return &s_ptfxHostApi;
+ }
+ 
+-#ifdef PLATFORM_IMX
++#if defined(PLATFORM_IMX) && !defined(PLATFORM_RPI)
+ static void cleanInvalidateDCache(void* addr, uint32_t size)
+ {
+     // SCB_BASE (0xE000ED00) + 0x270 = 0xE000EF70 (SCB->DCCIMVAC)
+@@ -418,6 +429,9 @@
+ 
+ void PtfxLoader::syncInstructionCache([[maybe_unused]] void* addr, [[maybe_unused]] uint32_t size)
+ {
++#ifdef PLATFORM_RPI
++    return; // hosted: no code is loaded into this buffer
++#endif
+     asm volatile("dsb 0xf" ::: "memory");
+     asm volatile("isb 0xf" ::: "memory");
+ 
+@@ -543,7 +557,7 @@
+     uint8_t* codeBuf = getCodeBuffer();
+     engine.getSdPlayer()->stop();
+ 
+-#ifdef PLATFORM_IMX
++#if defined(PLATFORM_IMX) && !defined(PLATFORM_RPI)
+     // Clean and invalidate D-Cache across the executable buffer before loading
+     cleanInvalidateDCache(codeBuf, getMaxCodeSize());
+ #endif
+@@ -572,6 +586,10 @@
+         memset(codeBuf + outHeader.code_size, 0, outHeader.bss_size);
+     }
+ 
++#ifdef PLATFORM_RPI
++    return polypi::resolveNativePtfx(outHeader, outInit, outSetParam, outProcessBlock);
++#endif
++
+     // Synchronize cache: clean & invalidate D-cache to RAM, invalidate I-cache
+     syncInstructionCache(codeBuf, totalCodeSize);
+ 

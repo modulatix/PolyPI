@@ -1,0 +1,98 @@
+# The main scenario from the keyboard only (scripts/keys_scenario.sh runs it).
+# New project -> notes from the pads -> encoder edits -> Save As "keys" -> new project -> Open "keys".
+# Frames: ${OUT}/NN-*.ppm (tracker screen), ${OUT}/*.png (window with the side panels).
+
+wait 2500
+log new project
+tap F10
+wait 500
+tap 1                       # screen button 1: New Project
+wait 800
+tap 7                       # "Don't Save" if it asks (button 7 is empty on the File screen)
+wait 1500
+
+log pattern: notes from the pads
+tap F2                      # Pattern
+wait 500
+tap R                       # Rec: edit mode
+wait 200
+caps on                     # pads layer
+tap Q W E R T Y U I         # pads 12..19 -> 8 notes, the cursor steps down
+down T
+wait 300
+shot ${OUT}/keys-pads-letterbox.png
+up T
+caps off
+wait 200
+
+log encoder: note and pattern length
+tap UP                      # back on the last note (E5 from the held T)
+wait 300
+frame ${OUT}/00-before-encoder.ppm
+repeat 3 tap Q              # +3 semitones -> G5
+wait 300
+frame ${OUT}/00-after-encoder.ppm
+down 2                      # hold "Length" and turn the encoder
+tap CTRL+A                  # -10
+repeat 6 tap A              # -6 -> 16
+up 2
+wait 200
+tap UP UP UP UP UP UP UP    # cursor to step 1
+wait 300
+frame ${OUT}/01-edited.ppm
+tap R                       # leave edit mode
+wait 300
+frame ${OUT}/02-before-save.ppm
+
+log save as "keys"
+tap F10
+wait 500
+tap 5                       # Save As
+wait 800
+tap 8                       # Save Here
+wait 800
+caps on                     # the on-screen keyboard is the pad grid
+repeat 16 tap MINUS         # Backspace pad: clear the suggested name
+tap K E Y S
+caps off
+wait 300
+frame ${OUT}/03-name.ppm
+tap 8                       # Save
+wait 2500
+frame ${OUT}/04-saved.ppm
+
+log new project again
+tap F10
+wait 500
+tap 1
+wait 800
+tap 7                       # "Don't Save" if it asks
+wait 1500
+tap F2
+wait 800
+frame ${OUT}/05-new.ppm
+
+log open "keys"
+tap F10
+wait 500
+tap 2                       # Open
+wait 1000
+frame ${OUT}/06-browser.ppm
+tap DOWN                    # past "/.."
+wait 300
+tap 8                       # Open
+wait 1000
+frame ${OUT}/07-ask.ppm      # "save the changes to New Project?"
+tap 7                       # Don't Save
+wait 3000
+tap F2
+wait 800
+frame ${OUT}/08-reopened.ppm
+
+log help overlay
+tap F1
+wait 400
+shot ${OUT}/keys-help-letterbox.png
+tap F1
+wait 300
+quit

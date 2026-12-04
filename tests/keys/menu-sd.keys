@@ -1,0 +1,60 @@
+# Change the SD card folder from the port menu (F12) while the tracker runs.
+# scripts/keys_scenario.sh runs it with [storage] root = <card A> and ${OUT}/card-b ready (a card with
+# one more project), then restarts polypi to see the saved path (menu-sd-restart.keys).
+wait 2500
+tap F10
+wait 400
+tap 2
+wait 700
+frame ${OUT}/a-open.ppm
+tap F2
+wait 300
+# 1) the folder browser: up to the parent, "New folder..." -> card-new (empty), use it
+tap F12
+wait 300
+tap BACKSPACE
+wait 200
+tap HOME DOWN ENTER
+wait 200
+type card-new
+tap ENTER
+wait 200
+shot ${OUT}/menu-new-folder.png
+tap ENTER
+wait 200
+shot ${OUT}/menu-confirm.png
+tap ENTER
+wait 300
+tap F12
+wait 1500
+# 2) a typed path: card-b, use it
+tap F12
+wait 300
+tap HOME DOWN DOWN ENTER
+wait 200
+tap CTRL+BACKSPACE
+type ${OUT}/card-b
+wait 200
+shot ${OUT}/menu-type-path.png
+tap ENTER
+wait 200
+tap ENTER
+wait 200
+tap ENTER
+wait 500
+shot ${OUT}/menu-applied.png
+tap F12
+wait 500
+# The tracker sees card-b: Open Project (it was left in /Projects on card A), up to the root and
+# back into /Projects so the list is read again; must look like a fresh start on card-b.
+tap F10
+wait 400
+tap 2
+wait 700
+frame ${OUT}/b-reopen.ppm
+tap 1
+wait 400
+tap 1
+wait 600
+frame ${OUT}/b-live.ppm
+quit

@@ -1,0 +1,351 @@
+// Tests of the PolyPI platform pieces that do not need the firmware running.
+#include "platform/ConfigManagerImpl.h"
+#include "platform/CrcCalculatorImpl.h"
+#include "platform/HardwareGlue.h"
+#include "config/IniFile.h"
+#include "config/PortConfig.h"
+#include "platform/TimerImpl.h"
+#include "polypi_irq.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace
+{
+int failures = 0;
+int checks = 0;
+
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        ++checks;                                                                                  \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            ++failures;                                                                            \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                   \
+        }                                                                                          \
+    } while (0)
+
+#define CHECK_EQ(a, b)                                                                             \
+    do                                                                                             \
+    {                                                                                              \
+        ++checks;                                                                                  \
+        auto va = (a);                                                                             \
+        auto vb = (b);                                                                             \
+        if (!(va == vb))                                                                           \
+        {                                                                                          \
+            ++failures;                                                                            \
+            std::ostringstream os;                                                                 \
+            os << "'" << va << "' != '" << vb << "'";                                              \
+            std::fprintf(stderr, "FAIL %s:%d: %s == %s: %s\n", __FILE__, __LINE__, #a, #b,         \
+                         os.str().c_str());                                                        \
+        }                                                                                          \
+    } while (0)
+
+std::string readFile(const std::string& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream s;
+    s << in.rdbuf();
+    return s.str();
+}
+
+void writeFile(const std::string& path, const std::string& text)
+{
+    std::ofstream(path, std::ios::binary) << text;
+}
+
+std::string tempDir()
+{
+    char tmpl[] = "/tmp/polypi-test-XXXXXX";
+    const char* dir = mkdtemp(tmpl);
+    return dir ? dir : "/tmp";
+}
+
+void testIniParse()
+{
+    polypi::IniFile ini;
+    ini.parse("top = 1\n"
+              "; comment\n"
+              "[Storage]\n"
+              "  root = /media/sd  \n"
+              "quoted = \"  spaced  \"\n"
+              "empty =\n"
+              "dup = a\n"
+              "dup = b\n"
+              "garbage line\n"
+              "[audio]\n"
+              "# another comment\n"
+              "buffer=256\n");
+    CHECK_EQ(*ini.get("", "top"), std::string("1"));
+    CHECK_EQ(*ini.get("storage", "ROOT"), std::string("/media/sd"));
+    CHECK_EQ(*ini.get("storage", "quoted"), std::string("  spaced  "));
+    CHECK_EQ(*ini.get("storage", "empty"), std::string());
+    CHECK_EQ(*ini.get("storage", "dup"), std::string("b"));
+    CHECK_EQ(*ini.get("audio", "buffer"), std::string("256"));
+    CHECK(!ini.get("audio", "root"));
+    CHECK(!ini.get("video", "x"));
+    CHECK_EQ(ini.sections().size(), size_t(3));
+    CHECK_EQ(ini.keys("storage").size(), size_t(4));
+}
+
+void testIniRoundTrip()
+{
+    const std::string lf = "; PolyPI\n\n[storage]\nroot = ~/PolyPI ; not a comment\n\n[unknown]\nfoo=bar\n";
+    polypi::IniFile ini;
+    ini.parse(lf);
+    CHECK_EQ(ini.toString(), lf);
+    CHECK_EQ(*ini.get("storage", "root"), std::string("~/PolyPI ; not a comment"));
+
+    const std::string crlf = "\xEF\xBB\xBF[a]\r\nx = 1\r\n; c\r\ny=2";
+    ini.parse(crlf);
+    CHECK(ini.usesCrlf());
+    CHECK_EQ(ini.toString(), crlf);
+    ini.set("a", "y", "3");
+    CHECK_EQ(ini.toString(), std::string("\xEF\xBB\xBF[a]\r\nx = 1\r\n; c\r\ny=3"));
+}
+
+void testIniSet()
+{
+    polypi::IniFile ini;
+    ini.parse("; header\n"
+              "[storage]\n"
+              "  Root =  /old   \n"
+              "\n"
+              "; audio settings\n"
+              "[audio]\n"
+              "buffer = 256\n");
+    ini.set("STORAGE", "root", "/new path");
+    ini.set("storage", "added", "yes");
+    ini.set("video", "scale", "2");
+    ini.set("", "top", "t");
+    ini.set("audio", "pad", " x ");
+    CHECK_EQ(ini.toString(), std::string("top = t\n"
+                                         "; header\n"
+                                         "[storage]\n"
+                                         "  Root =  /new path\n"
+                                         "added = yes\n"
+                                         "\n"
+                                         "; audio settings\n"
+                                         "[audio]\n"
+                                         "buffer = 256\n"
+                                         "pad = \" x \"\n"
+                                         "\n"
+                                         "[video]\n"
+                                         "scale = 2\n"));
+    polypi::IniFile again;
+    again.parse(ini.toString());
+    CHECK_EQ(*again.get("audio", "pad"), std::string(" x "));
+    CHECK_EQ(*again.get("storage", "root"), std::string("/new path"));
+
+    CHECK(ini.remove("storage", "added"));
+    CHECK(!ini.remove("storage", "added"));
+    CHECK(!ini.has("storage", "added"));
+
+    polypi::IniFile empty;
+    empty.set("storage", "root", "/x");
+    CHECK_EQ(empty.toString(), std::string("[storage]\nroot = /x\n"));
+}
+
+void testPortConfig()
+{
+    const std::string dir = tempDir();
+    setenv("XDG_CONFIG_HOME", (dir + "/xdg").c_str(), 1);
+
+    // Explicit path that exists
+    const std::string explicitPath = dir + "/my.ini";
+    writeFile(explicitPath, "; mine\n[storage]\nroot = ~/sd\n[log]\nlevel = debug\n[x]\nflag = on\nnum = 0x10\nbad = 1z\n");
+    polypi::PortConfig config;
+    CHECK(config.load(explicitPath));
+    CHECK_EQ(config.path(), explicitPath);
+    CHECK_EQ(config.getPath("storage", "root"), polypi::homeDir() + "/sd");
+    CHECK_EQ(config.getString("log", "level"), std::string("debug"));
+    CHECK_EQ(config.getString("log", "file", "def"), std::string("def"));
+    CHECK(config.getBool("x", "flag", false));
+    CHECK_EQ(config.getInt("x", "num", 0), 16L);
+    CHECK_EQ(config.getInt("x", "bad", 7), 7L);
+
+    // set() saves in place and keeps the rest
+    CHECK(config.set("storage", "root", "/media/usb"));
+    CHECK_EQ(readFile(explicitPath),
+             std::string("; mine\n[storage]\nroot = /media/usb\n[log]\nlevel = debug\n[x]\nflag = on\nnum = 0x10\nbad = 1z\n"));
+
+    // Explicit path that does not exist: created on first set()
+    const std::string fresh = dir + "/sub/dir/new.ini";
+    polypi::PortConfig freshConfig;
+    CHECK(freshConfig.load(fresh));
+    CHECK_EQ(freshConfig.path(), fresh);
+    CHECK(freshConfig.set("storage", "root", "/a"));
+    polypi::IniFile reread;
+    CHECK(reread.load(fresh));
+    CHECK_EQ(*reread.get("storage", "root"), std::string("/a"));
+
+    // Search order: user file (XDG) is found when there is no explicit path
+    // (/boot/firmware/polypi.ini is assumed absent on the test machine)
+    const std::string user = polypi::PortConfig::userConfigPath();
+    CHECK_EQ(user, dir + "/xdg/polypi/polypi.ini");
+    auto paths = polypi::PortConfig::searchPaths("");
+    CHECK_EQ(paths.size(), size_t(3));
+    CHECK_EQ(paths[0], std::string("/boot/firmware/polypi.ini"));
+    CHECK_EQ(paths[1], user);
+    CHECK_EQ(paths[2], std::string("/etc/polypi.ini"));
+
+    polypi::PortConfig noFile;
+    if (access("/boot/firmware/polypi.ini", F_OK) != 0 && access("/etc/polypi.ini", F_OK) != 0)
+    {
+        CHECK(noFile.load());
+        CHECK(noFile.path().empty());
+        CHECK(noFile.set("video", "scale", "2")); // goes to the user path
+        CHECK_EQ(noFile.path(), user);
+        polypi::PortConfig found;
+        CHECK(found.load());
+        CHECK_EQ(found.path(), user);
+        CHECK_EQ(found.getInt("video", "scale", 1), 2L);
+    }
+
+    // Unwritable file: the config moves to the user path
+    const std::string ro = dir + "/ro/polypi.ini";
+    polypi::makeDirs(dir + "/ro");
+    writeFile(ro, "[keep]\nme = 1\n");
+    chmod((dir + "/ro").c_str(), 0555);
+    if (access(ro.c_str(), W_OK) != 0 || getuid() != 0)
+    {
+        polypi::PortConfig roConfig;
+        CHECK(roConfig.load(ro));
+        CHECK(roConfig.set("storage", "root", "/b"));
+        if (getuid() != 0)
+        {
+            CHECK_EQ(roConfig.path(), user);
+            polypi::IniFile moved;
+            CHECK(moved.load(user));
+            CHECK_EQ(*moved.get("keep", "me"), std::string("1"));
+            CHECK_EQ(*moved.get("storage", "root"), std::string("/b"));
+        }
+    }
+    chmod((dir + "/ro").c_str(), 0755);
+
+    CHECK_EQ(polypi::expandUser("~"), polypi::homeDir());
+    CHECK_EQ(polypi::expandUser("/abs/~x"), std::string("/abs/~x"));
+    CHECK_EQ(polypi::parentDir("/a/b/c.ini"), std::string("/a/b"));
+    CHECK_EQ(polypi::parentDir("/c.ini"), std::string("/"));
+    CHECK_EQ(polypi::parentDir("c.ini"), std::string("."));
+}
+
+void testCrc()
+{
+    const char* s = "123456789";
+    CHECK_EQ(CrcCalculatorImpl::crc32(reinterpret_cast<const uint8_t*>(s), 9), 0xCBF43926u);
+    CrcCalculatorImpl crc;
+    CHECK_EQ(crc.calculate32bitCrc(reinterpret_cast<const uint8_t*>(s), 0), 0u);
+}
+
+void testConfigManager()
+{
+    const std::string dir = tempDir();
+    ConfigManagerImpl cm;
+    cm.init(dir + "/state/config.bin");
+    uint8_t buf[16] = {};
+    CHECK(!cm.readData(0, buf, 16)); // no file yet
+    uint8_t data[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    cm.writeData(4, data, 8);
+    CHECK(cm.readData(4, buf, 8));
+    CHECK(std::memcmp(buf, data, 8) == 0);
+    CHECK(cm.readData(0, buf, 12));
+    CHECK(buf[0] == 0 && buf[4] == 1);
+    CHECK(!cm.readData(8, buf, 16)); // past the end
+}
+
+std::atomic<int> clockFired{ 0 };
+void onClock()
+{
+    ++clockFired;
+}
+
+void testTimer()
+{
+    TimerImpl timer;
+    uint32_t m0 = timer.micros();
+    timer.delay(20);
+    uint32_t dt = timer.micros() - m0;
+    CHECK(dt >= 19000 && dt < 200000);
+    CHECK(timer.clockCyclesPerUs() == 1000);
+
+    clockFired = 0;
+    timer.scheduleMidiClockUs(2, onClock); // immediate
+    CHECK_EQ(clockFired.load(), 1);
+
+    auto t0 = std::chrono::steady_clock::now();
+    timer.scheduleMidiClockUs(5000, onClock);
+    while (clockFired.load() < 2 && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(1))
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+    auto took = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+    CHECK_EQ(clockFired.load(), 2);
+    CHECK(took >= 5000 && took < 100000);
+
+    // Replacing a pending callback fires the old one at once; cancel drops it.
+    timer.scheduleMidiClockUs(100000, onClock);
+    timer.scheduleMidiClockUs(100000, onClock);
+    CHECK_EQ(clockFired.load(), 3);
+    timer.cancelMidiClock();
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    CHECK_EQ(clockFired.load(), 3);
+
+    // A callback is held back while another thread is "inside a critical section".
+    polypi::globalInterruptLock().lock();
+    timer.scheduleMidiClockUs(1000, onClock);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK_EQ(clockFired.load(), 3);
+    polypi::globalInterruptLock().unlock();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK_EQ(clockFired.load(), 4);
+    timer.shutdown();
+}
+
+void testAudioInterrupt()
+{
+    enableAudioInterrupt(); // unbalanced enable: ignored, as on the device
+    disableAudioInterrupt();
+    disableAudioInterrupt();
+    std::atomic<bool> got{ false };
+    std::thread other([&] {
+        got = polypi::globalInterruptLock().try_lock();
+        if (got)
+            polypi::globalInterruptLock().unlock();
+    });
+    other.join();
+    CHECK(!got.load());
+    enableAudioInterrupt();
+    enableAudioInterrupt();
+    enableAudioInterrupt(); // extra: ignored
+    std::thread again([&] {
+        got = polypi::globalInterruptLock().try_lock();
+        if (got)
+            polypi::globalInterruptLock().unlock();
+    });
+    again.join();
+    CHECK(got.load());
+}
+} // namespace
+
+int main()
+{
+    testIniParse();
+    testIniRoundTrip();
+    testIniSet();
+    testPortConfig();
+    testCrc();
+    testConfigManager();
+    testTimer();
+    testAudioInterrupt();
+    std::printf("%d checks, %d failures\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}

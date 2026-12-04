@@ -1,0 +1,30 @@
+# Screenshots of every page of the port settings menu (F12), and a text dialog.
+wait 2500
+tap F12
+wait 300
+shot ${OUT}/menu-sd.png
+tap TAB
+wait 200
+shot ${OUT}/menu-screen.png
+tap TAB
+wait 300
+shot ${OUT}/menu-sound.png
+tap TAB
+wait 200
+shot ${OUT}/menu-pads.png
+tap TAB
+wait 200
+shot ${OUT}/menu-midi.png
+tap TAB
+wait 200
+repeat 2 tap DOWN
+tap ENTER
+wait 200
+type ~/Music/tracker
+wait 200
+shot ${OUT}/menu-sd-path.png
+tap ESC
+tap ESC
+wait 200
+shot ${OUT}/closed.png
+quit

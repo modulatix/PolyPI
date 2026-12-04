@@ -1,0 +1,29 @@
+# Screenshots of the keyboard overlay (scripts/keys_scenario.sh --shots runs it in several fit modes).
+# ${OUT}/main.png: main layer; pads.png: pads layer with a pad held; help-pads.png: F1 in that state;
+# help.png: F1 in the main layer.
+wait 2500
+tap F2
+wait 400
+tap R
+wait 200
+shot ${OUT}/main.png
+caps on
+tap Q E T Y
+down U
+wait 300
+shot ${OUT}/pads.png
+tap F1                      # the same pads in the help: same colours (shared palette)
+wait 300
+shot ${OUT}/help-pads.png
+tap F1
+wait 200
+up U
+caps off
+tap R
+wait 200
+tap F1
+wait 400
+shot ${OUT}/help.png
+tap F1
+wait 200
+quit

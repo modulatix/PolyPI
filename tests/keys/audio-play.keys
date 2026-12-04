@@ -1,0 +1,9 @@
+# Live check (scripts/audio_check.sh --live): the card's workspace holds "PolyPI Audio Demo"
+# (made by polypi_audio_test); play it for a minute with Space, then stop.
+wait 3000
+log play
+tap SPACE
+wait 60000
+log stop
+tap SPACE
+wait 1000
