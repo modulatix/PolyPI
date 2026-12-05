@@ -2,7 +2,7 @@
 # Cross-builds PolyPI for the Raspberry Pi and installs it over ssh.
 #
 #   scripts/deploy_pi.sh [--host pi@IP] [--arch armhf|arm64] [--sd DIR | --no-sd] [--no-build]
-#                      [--service] [--start] [--console] [--no-setup] [--tests]
+#                      [--service] [--start] [--console | --desktop] [--no-setup] [--tests] [--ssh-config FILE]
 #     --host      ssh target, e.g. pi@192.168.1.20 (default: $PI_HOST or PI_HOST in local.env); key login
 #     --arch      armhf (32-bit Raspberry Pi OS, Pi 2 and later; default) or arm64 (64-bit OS, Pi 3+)
 #     --sd DIR    card contents to copy into ~/PolyPI on the Pi (default build/stock-sd if it exists,
@@ -13,8 +13,12 @@
 #     --start     (re)start the service now
 #     --console   Raspberry Pi OS with a desktop: boot to the console instead (the desktop holds the
 #                 screen); with --start the running desktop is stopped now (setup_pi.sh --console)
+#     --desktop   PolyPI as a window of the desktop instead, started at login; with --start it is (re)started
+#                 in the running desktop session now (setup_pi.sh --desktop). Not with --service/--console.
+#                 The application menu entry is installed either way.
 #     --no-setup  only copy files (no sudo): binary, libSDL3, tools, card
 #     --tests     also copy the test programs (polypi_*_test, ft81x_bench)
+#     --ssh-config  an ssh config file for the host (scripts/desktop_vm.sh deploy: the QEMU VM)
 #
 # On the Pi:  ~/polypi/polypi, ~/polypi/lib/libSDL3.so.0, ~/polypi/polypi_uinput, ~/polypi/pi/ (setup,
 # service); the card in ~/PolyPI; settings in ~/.config/polypi/polypi.ini. Nothing from the stock
@@ -31,7 +35,9 @@ BUILD=1
 SERVICE=0
 START=0
 CONSOLE=0
+DESKTOP=0
 SETUP=1
+SSH_CONFIG=""
 TESTS=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,16 +49,24 @@ while [ $# -gt 0 ]; do
     --service) SERVICE=1; shift ;;
     --start) START=1; shift ;;
     --console) CONSOLE=1; shift ;;
+    --desktop) DESKTOP=1; shift ;;
+    --ssh-config) SSH_CONFIG="$2"; shift 2 ;;
     --no-setup) SETUP=0; shift ;;
     --tests) TESTS=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
 case "$ARCH" in armhf|arm64) ;; *) echo "--arch armhf or arm64" >&2; exit 2 ;; esac
 B="$ROOT/build/rpi-$ARCH/bin"
 [ -n "$HOST" ] || { echo "no Pi address: --host pi@IP, PI_HOST=pi@IP, or PI_HOST in local.env" >&2; exit 2; }
-SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST")
+if [ "$DESKTOP" = 1 ] && { [ "$SERVICE" = 1 ] || [ "$CONSOLE" = 1 ]; }; then
+  echo "--desktop (a window on the desktop) or --service/--console (the console): pick one" >&2; exit 2
+fi
+SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10)
+[ -n "$SSH_CONFIG" ] && SSH_OPTS=(-F "$SSH_CONFIG" "${SSH_OPTS[@]}")
+SSH=(ssh "${SSH_OPTS[@]}" "$HOST")
+export RSYNC_RSH="ssh ${SSH_OPTS[*]}"
 
 if [ "$BUILD" = 1 ]; then
   [ -f "$ROOT/build/deps/sdl3/$ARCH/lib/libSDL3.so.0" ] || "$ROOT/scripts/build_sdl3.sh" "$ARCH"
@@ -70,7 +84,9 @@ echo "== files -> $HOST:polypi/"
 rsync -az "$B/polypi" "$B/polypi_uinput" "$HOST:polypi/"
 rsync -az "$ROOT/build/deps/sdl3/$ARCH/lib/libSDL3.so.0" "$ROOT/build/deps/sdl3/$ARCH/lib/libSDL3.so.0".* "$HOST:polypi/lib/"
 rsync -az "$ROOT/packaging/pi/setup_pi.sh" "$ROOT/packaging/pi/governor.sh" "$ROOT/packaging/pi/stopped.sh" \
-  "$ROOT/packaging/pi/polypi.service" "$ROOT/packaging/pi/polypi.default" "$ROOT/packaging/polypi.ini.example" "$HOST:polypi/pi/"
+  "$ROOT/packaging/pi/polypi.service" "$ROOT/packaging/pi/polypi.default" "$ROOT/packaging/polypi.ini.example" \
+  "$ROOT/packaging/pi/polypi.desktop" "$ROOT/packaging/pi/desktop_start.sh" "$HOST:polypi/pi/"
+rsync -az "$ROOT/packaging/macos/PolyPI.svg" "$HOST:polypi/pi/polypi.svg"
 if [ "$TESTS" = 1 ]; then
   rsync -az "$B"/polypi_platform_tests "$B"/polypi_input_tests "$B"/polypi_fs_tests "$B"/polypi_audio_test \
     "$B"/ft81x_bench "$HOST:polypi/"
@@ -91,6 +107,11 @@ if [ "$SETUP" = 1 ]; then
   [ "$SERVICE" = 1 ] && opts="$opts --service"
   [ "$START" = 1 ] && opts="$opts --start"
   [ "$CONSOLE" = 1 ] && opts="$opts --console"
+  [ "$DESKTOP" = 1 ] && opts="$opts --desktop"
   "${SSH[@]}" "sudo -n ~/polypi/pi/setup_pi.sh --user \$(id -un) --dir \$HOME/polypi $opts"
 fi
-echo "done: ssh $HOST '~/polypi/polypi'   (or: sudo systemctl start polypi)"
+if [ "$DESKTOP" = 1 ]; then
+  echo "done: PolyPI is in the desktop's application menu; restart it in the session: ssh $HOST polypi/pi/desktop_start.sh"
+else
+  echo "done: ssh $HOST '~/polypi/polypi'   (or: sudo systemctl start polypi)"
+fi

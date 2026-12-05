@@ -17,10 +17,18 @@ SUITE = "bookworm"
 
 SEEDS = [
     "libc6-dev", "linux-libc-dev", "libgcc-12-dev", "libstdc++-12-dev",
-    # SDL3 backends useful on a headless/kiosk Pi: KMSDRM video + GLES, ALSA audio, udev/evdev input
+    # SDL3 backends for the console: KMSDRM video + GLES, ALSA audio, udev/evdev input
     "libasound2-dev", "libdrm-dev", "libgbm-dev", "libegl-dev", "libgles-dev",
     "libudev-dev", "libdbus-1-dev",
+    # ... and for a desktop session (SDL loads them at run time, only where present):
+    # Wayland (+ libdecor for window frames on GNOME), X11, the PipeWire / PulseAudio sound servers
+    "libwayland-dev", "wayland-protocols", "libxkbcommon-dev", "libdecor-0-dev",
+    "libx11-dev", "libxext-dev", "libxrandr-dev", "libxcursor-dev", "libxi-dev", "libxfixes-dev",
+    "libxss-dev", "libxtst-dev",
+    "libpulse-dev", "libpipewire-0.3-dev",
 ]
+# Bump when SEEDS change: scripts/build_sdl3.sh rebuilds a sysroot with an older version.
+SYSROOT_VERSION = 2
 # Runtime-only/tooling packages we never need inside a sysroot.
 SKIP = {
     "debconf", "dpkg", "perl-base", "install-info", "libc-bin", "tzdata",
@@ -31,6 +39,11 @@ SKIP = {
     "libasound2-data", "libdrm-common", "mesa-vulkan-drivers",
     # GPU driver blobs: only needed at runtime on the Pi, not for linking
     "libgl1-mesa-dri", "libllvm15", "libz3-4", "libicu72", "libsensors5", "libsensors-config",
+    # pulled in by the -dev packages' tool dependencies (glib, pipewire), never linked
+    "python3-minimal", "libpython3.11-minimal", "libpython3-stdlib", "python3-distutils",
+    "python3-lib2to3", "libglib2.0-bin", "libglib2.0-dev-bin", "libglib2.0-data", "shared-mime-info",
+    "xdg-user-dirs", "pipewire-bin", "pipewire", "libpipewire-0.3-modules", "libpipewire-0.3-common",
+    "libspa-0.2-modules", "wireplumber", "pulseaudio", "libpulsedsp",
 }
 
 
@@ -160,6 +173,8 @@ def main():
     fix_symlinks(out)
     with open(os.path.join(out, "PACKAGES.txt"), "w") as fh:
         fh.write("\n".join(f"{n} {pkgs[n]['Version']}" for n in chosen) + "\n")
+    with open(os.path.join(out, ".sysroot-version"), "w") as fh:
+        fh.write(f"{SYSROOT_VERSION}\n")
     print("done:", out)
 
 

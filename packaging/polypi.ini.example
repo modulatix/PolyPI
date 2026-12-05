@@ -31,11 +31,13 @@ display = sdl
 fit = letterbox
 ; Scaling filter (--filter): pixelart (crisp, even pixels at fractional scales), nearest, linear.
 filter = pixelart
-; auto: fullscreen on the console (KMSDRM), a window on a desktop. on/off (--fullscreen/--windowed).
+; auto: fullscreen on the console (KMSDRM), a window on a desktop (Wayland, X11, the Mac). on/off
+; (--fullscreen/--windowed): on also on a desktop, for a Pi used as a tracker with a desktop OS.
 fullscreen = auto
 ; Initial window size in pixels (--window).
 window = 1600x960
-; SDL video driver, empty = SDL's choice (kmsdrm on the Pi console). --driver overrides it.
+; SDL video driver (wayland, x11, kmsdrm, ...). Empty: Wayland in a Wayland session, else X11 under X11,
+; else KMSDRM on the console (Linux); cocoa on the Mac. --driver overrides it.
 driver =
 ; Wait for the vertical blank when presenting (on/off).
 vsync = on
@@ -59,6 +61,11 @@ driver = sdl
 ; scripts/deploy_pi.sh sets device = hdmi if it is empty.
 device =
 input_device =
+; The same in a Linux desktop session (Wayland or X11): used there instead of device / input_device.
+; Empty or "default": the desktop's sound server (PipeWire, PulseAudio), which owns the sound cards, so a card
+; opened directly (hdmi, jack...) would be busy. The console and the desktop keep their own choices.
+desktop_device =
+desktop_input_device =
 ; Record from the capture device (Sample Rec, line-in monitor): on/off. --audio-input / --no-audio-input.
 input = on
 ; Device buffer in frames (32..4096). Latency = buffer + queue (buffer rounded up to 128 + 128).
@@ -70,7 +77,8 @@ rt_priority = auto
 ; Linux: run the audio render thread and the main loop on this one CPU (-1: off). With rt_priority this
 ; reproduces the device's interrupt model exactly (the main loop is frozen while a block renders).
 pin_core = -1
-; SDL audio driver (alsa, coreaudio, ...); empty: SDL's choice.
+; SDL audio driver (alsa, pipewire, pulseaudio, coreaudio, ...); empty: SDL's choice (the sound server where one
+; runs, else ALSA). A card by name (hdmi, jack, usb, card:, alsa:) always goes through ALSA.
 sdl_driver =
 
 [log]

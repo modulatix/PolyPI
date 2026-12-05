@@ -24,6 +24,8 @@ class SdlAudio
         std::string sdlDriver;     // SDL audio driver (alsa, coreaudio...); empty: SDL's choice
         std::string device;        // playback device: empty/"default", index from --list-audio-devices, or name part
         std::string inputDevice;   // capture device, same forms
+        std::string deviceKey = "device";            // the [audio] keys they came from (desktop_device in a
+        std::string inputDeviceKey = "input_device"; // desktop session: Options.h desktopSession())
         bool input = true;         // open the capture device
         int bufferFrames = 256;    // device buffer (SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES)
         int rtPriority = -1;       // Linux: SCHED_FIFO for SDL's device thread: -1 auto (71), 0 off
@@ -40,7 +42,7 @@ class SdlAudio
     void setTee(WavWriter* writer) { tee = writer; }
 
     // Prints playback and capture devices to stdout (--list-audio-devices).
-    static void listDevices(const std::string& sdlDriver);
+    static void listDevices(const Options& options);
 
   private:
     class CaptureInput;

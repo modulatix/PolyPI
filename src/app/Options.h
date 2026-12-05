@@ -66,6 +66,7 @@ struct Settings
     std::string audio;    // sdl, wav, null or none
     std::string sdRoot;
     bool window = false;  // display == "sdl"
+    bool desktop = false; // a Linux desktop session (Wayland or X11), not the console: desktopSession()
     PlatformImpl::Options platform;
     SdlVideo::Options video;
     SdlAudio::Options sdlAudio;
@@ -75,6 +76,11 @@ struct Settings
 
 // Log level and file ([log], --log-level, --log): resolved first, so the rest is logged where it should be.
 void resolveLog(const Args& args, const PortConfig& config, Settings& settings);
+
+// Linux: true inside a desktop session (WAYLAND_DISPLAY or DISPLAY set) unless the video driver is forced to
+// the console (kmsdrm) or to no screen (offscreen, dummy). The sound then goes to the desktop's sound server
+// ([audio] desktop_device) instead of a card ([audio] device), which the server holds. Always false elsewhere.
+bool desktopSession(const std::string& videoDriver);
 
 // Everything else. False: a bad value (logged).
 bool resolveSettings(const Args& args, const PortConfig& config, Settings& settings);

@@ -9,7 +9,7 @@ a platform in place of the hardware, and what chips did on the device is done in
  │ UI, sequencer, audio engine, synths    │──▶│ platform/  Platform.h, no SDL        │
  │ Platform.h  DisplayDriver.h  Tracker.h │   │ storage/ audio/ midi/ input/ ...     │──▶ files, ALSA seq
  └────────────────────────────────────────┘   │ ft81x/     FT812 screen chip         │
-                     ▲                        │ frontend/  SDL3: screen, sound, keys │──▶ KMSDRM or a window, ALSA/CoreAudio
+                     ▲                        │ frontend/  SDL3: screen, sound, keys │──▶ KMSDRM, Wayland/X11, Cocoa; ALSA, PipeWire, CoreAudio
    patches/, compat/ │                        │ app/       main()                    │
                      │                        └──────────────────────────────────────┘
             external/tracker-ce (git submodule, read-only)
@@ -94,6 +94,10 @@ In order of preference:
   frame is rendered at `swapDisplayList()`, `frameNumber()` grows with each frame. The buffer is RGBA32; alpha is ignored
   when shown. Bitmap handle state lives across frames (the UI binds its fonts in a frame of their own, `cDisplay::bindFonts`).
 - On the Pi 2 the emulator is bound by memory bandwidth (one pass over a frame ≈ 1.5 ms): do not add full passes.
+- The video driver: KMSDRM on the console, a window on a desktop. SDL 3.4 itself would take X11 (XWayland) over Wayland
+  unless the compositor has `wp_fifo_v1`, so in a Wayland session PolyPI asks for `wayland,x11` (`[video] driver` empty);
+  app id `polypi` (Wayland `app_id`, X11 `WM_CLASS`) matches `polypi.desktop`. A desktop session (`desktopSession()`
+  in `Options`) also switches the sound to `[audio] desktop_device` — the sound server, not a card.
 - `SdlVideo`: an 800×480 texture → `SDL_SetRenderLogicalPresentation` (`[video] fit = letterbox|integer|stretch`,
   `filter = pixelart|nearest|linear`). The free areas around the frame — `video.layout()` (`FrameLayout`) — hold the
   overlays. Output size only from `SDL_GetRenderOutputSize`; `RenderReadPixels` only with presentation off.

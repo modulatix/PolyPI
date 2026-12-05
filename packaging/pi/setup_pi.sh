@@ -1,21 +1,27 @@
 #!/bin/sh
 # One-time system setup of a Raspberry Pi for PolyPI. scripts/deploy_pi.sh copies this next to
 # polypi and runs it with sudo; it can also be run by hand on the Pi:
-#   sudo ~/polypi/pi/setup_pi.sh [--user pi] [--dir ~pi/polypi] [--service] [--start] [--console] [--uninstall]
-#     (no option)   packages, groups, real-time limit, Pi defaults in polypi.ini
+#   sudo ~/polypi/pi/setup_pi.sh [--user pi] [--dir ~pi/polypi] [--service] [--start] [--console | --desktop]
+#                                 [--uninstall]
+#     (no option)   packages, groups, real-time limit, Pi defaults in polypi.ini, the PolyPI entry in the
+#                   desktop's application menu (where there is a desktop)
 #     --service     also install and enable polypi.service: the tracker on tty1 at every boot
-#     --start       start the service now (stops the login prompt on tty1)
+#     --start       start the service now (stops the login prompt on tty1); with --desktop: start PolyPI
+#                   in the running desktop session (or start the desktop)
 #     --console     Raspberry Pi OS with a desktop: boot to the console instead (default target
 #                   multi-user.target), and with --start stop the running desktop now. A desktop holds
 #                   the screen (DRM master), so PolyPI on tty1 cannot open it.
-#     --uninstall   remove the service and give tty1 its login prompt back (files stay); after
-#                   --console, the desktop comes back at the next boot
+#     --desktop     the other way round: PolyPI as a window of the desktop, started at login (XDG autostart).
+#                   Removes polypi.service and undoes --console. Not with --service or --console.
+#     --uninstall   remove the service, the menu entry and the autostart, give tty1 its login prompt back
+#                   (files stay); after --console, the desktop comes back at the next boot
 set -eu
 USER_NAME="${SUDO_USER:-pi}"
 DIR=""
 SERVICE=0
 START=0
 CONSOLE=0
+DESKTOP=0
 UNINSTALL=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -24,30 +30,47 @@ while [ $# -gt 0 ]; do
     --service) SERVICE=1; shift ;;
     --start) START=1; shift ;;
     --console) CONSOLE=1; shift ;;
+    --desktop) DESKTOP=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
+if [ "$DESKTOP" = 1 ] && { [ "$SERVICE" = 1 ] || [ "$CONSOLE" = 1 ]; }; then
+  echo "--desktop is the window on a desktop; --service / --console the console: pick one" >&2
+  exit 2
+fi
 HOME_DIR="$(getent passwd "$USER_NAME" | cut -d: -f6)"
 [ -n "$HOME_DIR" ] || { echo "no user $USER_NAME" >&2; exit 1; }
 [ -n "$DIR" ] || DIR="$HOME_DIR/polypi"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# The default target before --console, to give the desktop back on --uninstall.
+# The default target before --console, to give the desktop back on --uninstall / --desktop.
 SAVED_TARGET=/usr/local/lib/polypi/default-target
+MENU_ENTRY=/usr/share/applications/polypi.desktop
+ICON=/usr/share/icons/hicolor/scalable/apps/polypi.svg
+AUTOSTART="$HOME_DIR/.config/autostart/polypi.desktop"
 
-if [ "$UNINSTALL" = 1 ]; then
+remove_service() {
+  [ -f /etc/systemd/system/polypi.service ] || return 0
   systemctl disable --now polypi.service 2>/dev/null || true
   rm -f /etc/systemd/system/polypi.service
   systemctl daemon-reload
   systemctl enable getty@tty1.service
   systemctl start getty@tty1.service
   echo "polypi.service removed, login prompt back on tty1"
-  if [ -f "$SAVED_TARGET" ]; then
-    systemctl set-default "$(cat "$SAVED_TARGET")"
-    rm -f "$SAVED_TARGET"
-    echo "boot target $(systemctl get-default) again (the desktop comes back at the next boot)"
-  fi
+}
+restore_target() {
+  [ -f "$SAVED_TARGET" ] || return 0
+  systemctl set-default "$(cat "$SAVED_TARGET")"
+  rm -f "$SAVED_TARGET"
+  echo "boot target $(systemctl get-default) again (the desktop comes back at the next boot)"
+}
+
+if [ "$UNINSTALL" = 1 ]; then
+  remove_service
+  rm -f "$MENU_ENTRY" "$ICON" "$AUTOSTART"
+  command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+  restore_target
   exit 0
 fi
 
@@ -85,7 +108,7 @@ EOF
 # ---- Pi defaults in the user's polypi.ini (only keys not set yet: the user's choices stay).
 # Measured on a Pi 2 (docs/raspberry-pi.md): a 256-frame buffer gave occasional ALSA xruns, 512 none; the
 # screen renders in 11 ms with 4 threads instead of 21 ms with one. Faster boards keep 256.
-model="$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || true)"
+model="$(tr -d '\0' 2>/dev/null < /proc/device-tree/model || true)"
 case "$model" in
   *"Pi 2"*|*"Pi Zero 2"*) buffer=512 ;;
   *) buffer=256 ;;
@@ -100,6 +123,15 @@ fi
 install -d /usr/local/lib/polypi
 install -m 755 "$HERE/governor.sh" "$HERE/stopped.sh" /usr/local/lib/polypi/
 [ -f /etc/default/polypi ] || install -m 644 "$HERE/polypi.default" /etc/default/polypi
+# ---- the application menu entry (any desktop: labwc, GNOME, KDE, Xfce, ...): a window on the desktop
+if [ -d /usr/share/applications ]; then
+  sed -e "s|@DIR@|$DIR|g" "$HERE/polypi.desktop" > "$MENU_ENTRY"
+  chmod 644 "$MENU_ENTRY"
+  install -D -m 644 "$HERE/polypi.svg" "$ICON"
+  command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t /usr/share/icons/hicolor 2>/dev/null || true
+  command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+fi
+
 if [ "$SERVICE" = 1 ]; then
   sed -e "s|@USER@|$USER_NAME|g" -e "s|@HOME@|$HOME_DIR|g" -e "s|@DIR@|$DIR|g" "$HERE/polypi.service" \
     > /etc/systemd/system/polypi.service
@@ -115,6 +147,30 @@ fi
 desktop=0
 systemctl is-enabled display-manager.service >/dev/null 2>&1 &&
   [ "$(systemctl get-default)" = graphical.target ] && desktop=1
+if [ "$DESKTOP" = 1 ]; then
+  # PolyPI as a window: no tracker on tty1 (it would fight the desktop for the screen), the desktop at
+  # boot again, and PolyPI started at login by the desktop (XDG autostart: labwc, GNOME, KDE, Xfce...).
+  remove_service
+  restore_target
+  [ "$(systemctl get-default)" = graphical.target ] ||
+    echo "note: this system boots to $(systemctl get-default), not a desktop (raspi-config > Boot > Desktop)"
+  install -d -o "$USER_NAME" -g "$(id -gn "$USER_NAME")" "$HOME_DIR/.config" "$HOME_DIR/.config/autostart"
+  sed -e "s|@DIR@|$DIR|g" "$HERE/polypi.desktop" > "$AUTOSTART"
+  chown "$USER_NAME:$(id -gn "$USER_NAME")" "$AUTOSTART"
+  echo "desktop mode: PolyPI starts at login ($AUTOSTART) and is in the application menu"
+  if [ "$START" = 1 ]; then
+    if systemctl is-active -q display-manager.service 2>/dev/null; then
+      su - "$USER_NAME" -c "'$HERE/desktop_start.sh'" || echo "start PolyPI from the application menu" >&2
+    elif systemctl is-enabled -q display-manager.service 2>/dev/null; then
+      systemctl start display-manager.service
+      echo "desktop started: PolyPI comes up after the login"
+    fi
+  fi
+  exit 0
+elif [ -f "$AUTOSTART" ] && { [ "$SERVICE" = 1 ] || [ "$CONSOLE" = 1 ]; }; then
+  rm -f "$AUTOSTART"
+  echo "autostart on the desktop removed (console mode)"
+fi
 if [ "$CONSOLE" = 1 ]; then
   if [ "$desktop" = 1 ]; then
     systemctl get-default > "$SAVED_TARGET"
@@ -128,7 +184,8 @@ if [ "$CONSOLE" = 1 ]; then
 elif [ "$desktop" = 1 ] && { [ "$SERVICE" = 1 ] || [ "$START" = 1 ]; }; then
   echo "WARNING: this system boots to a desktop ($(systemctl show -p Id --value display-manager.service))." >&2
   echo "  The desktop holds the screen, so PolyPI on tty1 gets \"No available video device\"." >&2
-  echo "  Boot to the console: run this script again with --console (or install Raspberry Pi OS Lite)." >&2
+  echo "  Boot to the console: run this script again with --console (or install Raspberry Pi OS Lite)," >&2
+  echo "  or run PolyPI as a window of the desktop: --desktop instead of --service." >&2
 fi
 
 if [ "$START" = 1 ]; then

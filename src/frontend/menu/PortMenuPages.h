@@ -30,6 +30,9 @@ struct PortMenuContext
         std::string sdlDriver;    // [audio] sdl_driver
         std::string device;       // as configured ("" = default)
         std::string inputDevice;
+        std::string deviceKey = "device";            // [audio] keys the devices are saved to: desktop_device
+        std::string inputDeviceKey = "input_device"; // and desktop_input_device in a desktop session
+        bool desktop = false;                        // a Linux desktop session (Options.h desktopSession())
         bool input = true;
         int buffer = 256;
     } audio;

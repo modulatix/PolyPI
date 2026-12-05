@@ -122,7 +122,7 @@ int main(int argc, char** argv)
         return polypi::kExitError;
     if (args.listAudioDevices)
     {
-        polypi::SdlAudio::listDevices(settings.sdlAudio.sdlDriver);
+        polypi::SdlAudio::listDevices(settings.sdlAudio);
         return 0;
     }
     gDumpFramePath = args.dumpFrame;
@@ -189,6 +189,9 @@ int main(int argc, char** argv)
         menuContext.audio.sdlDriver = settings.sdlAudio.sdlDriver;
         menuContext.audio.device = settings.sdlAudio.device;
         menuContext.audio.inputDevice = settings.sdlAudio.inputDevice;
+        menuContext.audio.deviceKey = settings.sdlAudio.deviceKey;
+        menuContext.audio.inputDeviceKey = settings.sdlAudio.inputDeviceKey;
+        menuContext.audio.desktop = settings.desktop;
         menuContext.audio.input = settings.sdlAudio.input;
         menuContext.audio.buffer = settings.sdlAudio.bufferFrames;
         menuContext.fullscreenAtStart = config.getString("video", "fullscreen", "auto");

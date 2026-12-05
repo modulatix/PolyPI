@@ -166,12 +166,17 @@ bool resolveVideo(const Args& args, const PortConfig& config, SdlVideo::Options&
     return true;
 }
 
-// [audio], overridden by the command line.
-bool resolveAudio(const Args& args, const PortConfig& config, SdlAudio::Options& sdl, AudioRenderer::Options& render)
+// [audio], overridden by the command line. In a desktop session the devices come from desktop_device /
+// desktop_input_device (empty: the sound server's default), on the console from device / input_device.
+bool resolveAudio(const Args& args, const PortConfig& config, bool desktop, SdlAudio::Options& sdl,
+                  AudioRenderer::Options& render)
 {
     sdl.sdlDriver = config.getString("audio", "sdl_driver", "");
-    sdl.device = args.audioDevice.empty() ? config.getString("audio", "device", "") : args.audioDevice;
-    sdl.inputDevice = args.audioInputDevice.empty() ? config.getString("audio", "input_device", "") : args.audioInputDevice;
+    sdl.deviceKey = desktop ? "desktop_device" : "device";
+    sdl.inputDeviceKey = desktop ? "desktop_input_device" : "input_device";
+    sdl.device = args.audioDevice.empty() ? config.getString("audio", sdl.deviceKey.c_str(), "") : args.audioDevice;
+    sdl.inputDevice =
+      args.audioInputDevice.empty() ? config.getString("audio", sdl.inputDeviceKey.c_str(), "") : args.audioInputDevice;
     int in = 1;
     if (!parseTriState(config.getString("audio", "input", "on"), in) || in < 0)
     {
@@ -333,6 +338,20 @@ void resolveLog(const Args& args, const PortConfig& config, Settings& settings)
 #endif
 }
 
+bool desktopSession(const std::string& videoDriver)
+{
+#ifdef __linux__
+    const char* wayland = std::getenv("WAYLAND_DISPLAY");
+    const char* x11 = std::getenv("DISPLAY");
+    if ((wayland == nullptr || *wayland == '\0') && (x11 == nullptr || *x11 == '\0'))
+        return false;
+    return videoDriver != "kmsdrm" && videoDriver != "offscreen" && videoDriver != "dummy";
+#else
+    (void)videoDriver;
+    return false;
+#endif
+}
+
 bool resolveSettings(const Args& args, const PortConfig& config, Settings& s)
 {
     s.display = args.display.empty() ? config.getString("video", "display", "sdl") : args.display;
@@ -348,7 +367,10 @@ bool resolveSettings(const Args& args, const PortConfig& config, Settings& s)
         PLOG_E(kTag, "unknown display '%s' (sdl, ft81x or null)", s.display.c_str());
         return false;
     }
-    if (!resolveVideo(args, config, s.video) || !resolveAudio(args, config, s.sdlAudio, s.render))
+    if (!resolveVideo(args, config, s.video))
+        return false;
+    s.desktop = desktopSession(s.video.driver);
+    if (!resolveAudio(args, config, s.desktop, s.sdlAudio, s.render))
         return false;
     if (s.window && !resolvePads(args, config, s.pads))
         return false;

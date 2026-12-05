@@ -86,11 +86,15 @@ bool alsaDriver(const std::string& sdlDriver)
 // [audio] device = hdmi / jack / usb / card:<id> / alsa:<pcm> (AlsaCards.h): SDL opens its "default" device,
 // which the ALSA hint points at that PCM. Other values go to findDevice() unchanged. A missing card
 // (HDMI without a monitor, USB card unplugged) falls back to the default device: sound beats silence.
+// A card by name is an ALSA device: with no [audio] sdl_driver, SDL is told to use ALSA, or it would take
+// PipeWire / PulseAudio wherever they run (a desktop image booted to the console has them too).
 std::string routeAlias(bool recording, const std::string& want, const std::string& sdlDriver, std::string& pcm)
 {
     pcm.clear();
     if (!alsaDriver(sdlDriver) || !alsa::isAlias(want))
         return want;
+    if (sdlDriver.empty())
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "alsa");
     std::string why;
     pcm = alsa::resolvePcm(want, alsa::listCards(), &why);
     if (pcm.empty())
@@ -178,14 +182,22 @@ void SdlAudio::playbackCallback(void* userdata, SDL_AudioStream* stream, int add
     // runs on that thread: make it real-time like our render thread, once.
     if (self->deviceRtPriority > 0 && !self->deviceThreadTuned.exchange(true))
     {
+        // Where rtkit runs (desktop images, also booted to the console), SDL has already asked it for a
+        // higher priority: rtkit marks the thread SCHED_RESET_ON_FORK, which an unprivileged process may
+        // not clear, so the flag is kept (asked of the kernel: glibc's pthread_getschedparam caches the
+        // policy and misses rtkit's change). A thread rtkit already made real-time stays as it is.
+        const int policy = sched_getscheduler(0);
+        const int resetOnFork = policy > 0 ? (policy & SCHED_RESET_ON_FORK) : 0;
+        const int base = policy > 0 ? (policy & ~SCHED_RESET_ON_FORK) : SCHED_OTHER;
         sched_param sp{};
         sp.sched_priority = std::clamp(self->deviceRtPriority, sched_get_priority_min(SCHED_FIFO),
                                        sched_get_priority_max(SCHED_FIFO));
-        const int err = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
-        if (err == 0)
+        if (base == SCHED_FIFO || base == SCHED_RR)
+            PLOG_I(kTag, "SDL device thread: already real-time (rtkit)");
+        else if (sched_setscheduler(0, SCHED_FIFO | resetOnFork, &sp) == 0)
             PLOG_I(kTag, "SDL device thread: SCHED_FIFO %d", sp.sched_priority);
         else
-            PLOG_W(kTag, "SDL device thread stays at normal priority (SCHED_FIFO refused: %s)", std::strerror(err));
+            PLOG_W(kTag, "SDL device thread stays at normal priority (SCHED_FIFO refused: %s)", std::strerror(errno));
     }
 #endif
     constexpr int kChunk = 1024;
@@ -219,6 +231,11 @@ bool SdlAudio::open(AudioRenderer& r, const Options& o)
         return false;
     }
     initialized = true;
+    // PipeWire / PulseAudio call back on the sound client's own thread, which the server schedules
+    // (rtkit): leave its priority alone; only SDL's own ALSA device thread is raised.
+    const char* current = SDL_GetCurrentAudioDriver();
+    if (current == nullptr || std::strcmp(current, "alsa") != 0)
+        deviceRtPriority = 0;
 
     const SDL_AudioSpec spec = ourSpec();
     // Capture first: on macOS a capture device that failed to start (no microphone permission yet) left a
@@ -281,8 +298,9 @@ void SdlAudio::shutdown()
     initialized = false;
 }
 
-void SdlAudio::listDevices(const std::string& sdlDriver)
+void SdlAudio::listDevices(const Options& o)
 {
+    const std::string& sdlDriver = o.sdlDriver;
     if (!sdlDriver.empty())
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, sdlDriver.c_str());
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
@@ -296,7 +314,7 @@ void SdlAudio::listDevices(const std::string& sdlDriver)
         int count = 0;
         SDL_AudioDeviceID* ids = rec ? SDL_GetAudioRecordingDevices(&count) : SDL_GetAudioPlaybackDevices(&count);
         std::printf("%s devices ([audio] %s = index or part of the name):\n", rec ? "Capture" : "Playback",
-                    rec ? "input_device" : "device");
+                    rec ? o.inputDeviceKey.c_str() : o.deviceKey.c_str());
         for (int i = 0; i < count; ++i)
         {
             SDL_AudioSpec spec{};

@@ -99,7 +99,16 @@ bool SdlVideo::init(const Options& options)
     opts = options;
     if (!opts.driver.empty())
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, opts.driver.c_str());
+#if defined(__linux__)
+    // SDL 3.4 takes X11 (XWayland) over Wayland unless the compositor has wp_fifo_v1, which labwc on
+    // Debian 13 / Raspberry Pi OS (wlroots 0.18) lacks. In a Wayland session PolyPI wants a native Wayland
+    // window; X11 is the fallback (no libwayland), and without a desktop SDL goes on to KMSDRM by itself.
+    else if (const char* wl = std::getenv("WAYLAND_DISPLAY"); wl != nullptr && *wl != '\0')
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
+#endif
     SDL_SetHint(SDL_HINT_APP_NAME, "PolyPI");
+    // Wayland app_id / X11 WM_CLASS: matches polypi.desktop, so the desktop shows its name and icon.
+    SDL_SetHint(SDL_HINT_APP_ID, "polypi");
     // The firmware has its own screen saver logic; the host's should not blank us.
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
 

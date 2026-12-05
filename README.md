@@ -2,7 +2,8 @@
 
 PolyPI runs the [Polyend Tracker CE](https://github.com/polyend/tracker-ce) firmware (Tracker+ feature set) on a
 Raspberry Pi 2 or newer as an ordinary Linux program: the screen goes to HDMI through KMSDRM (no desktop needed),
-sound goes through ALSA, and the whole tracker is played from a USB keyboard — no mouse.
+sound goes through ALSA, and the whole tracker is played from a USB keyboard — no mouse. On Raspberry Pi OS with a
+desktop it runs as a window instead (Wayland or X11, sound through PipeWire).
 
 The Polyend sources are not modified: they are a git submodule, and the few changes PolyPI needs are patches applied
 at build time.
@@ -53,6 +54,9 @@ scripts/deploy_pi.sh --service --start                             # add --arch 
 ```
 (`--host pi@<pi-address>` works too, without `local.env`.)
 The tracker appears on the Pi's screen and from now on starts by itself at every boot.
+On Raspberry Pi OS **with a desktop**, choose: `--desktop --start` instead of `--service --start` runs PolyPI as a window
+started at login (and puts it in the application menu); `--console --service --start` boots the Pi to the console instead
+([docs/raspberry-pi.md](docs/raspberry-pi.md)).
 Run the same command again after changing the code: it rebuilds and updates only what changed.
 
 ### 4. Play

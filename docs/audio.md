@@ -124,11 +124,12 @@ Nothing that blocks and could click: the device callback is only a memcpy from t
 | `driver` | `sdl` | `--audio` | `sdl`, `wav`, `null`, `none` |
 | `device` | (default; `hdmi` on a Pi) | `--audio-device` | an index or part of a name from `polypi --list-audio-devices`; on Linux also `hdmi`, `hdmi2`, `jack`, `usb`, `card:<id>`, `alsa:<pcm>` (`AlsaCards`: raw `hw:` does not work for the Pi's HDMI) |
 | `input_device` | (default) | `--audio-input-device` | the same for the input |
+| `desktop_device`, `desktop_input_device` | (default) | `--audio-device`, `--audio-input-device` | used instead of `device` / `input_device` in a Linux desktop session (Wayland or X11): empty = the desktop's sound server (PipeWire, PulseAudio), which holds the cards, so `hdmi:` and `plughw:` would be busy |
 | `input` | `on` | `--audio-input`, `--no-audio-input` | capture from the input (Sample Rec, line-in monitor) |
 | `buffer` | `256` | `--audio-buffer` | device buffer in frames (32…4096) |
 | `rt_priority` | `auto` (70) | — | the render thread's `SCHED_FIFO` priority (Linux), `off` or 1…99 |
 | `pin_core` | `-1` | — | Linux: the main loop and the render thread on one core (the interrupt model) |
-| `sdl_driver` | — | — | SDL audio driver (`alsa`…) |
+| `sdl_driver` | — | — | SDL audio driver (`alsa`, `pipewire`, `pulseaudio`…); empty: SDL's choice (the sound server where one runs, else ALSA), but a card by name (`hdmi`, `jack`…) always goes through ALSA |
 | — | — | `--audio-file f.wav` | the output of `--audio wav`; with `sdl` — a copy of what went to the card |
 | — | — | `--audio-in-file f.wav` | input from a WAV (16-bit, 44.1 kHz, looped) instead of capturing |
 
@@ -159,7 +160,10 @@ likely under load). Grant the right (any one of):
 - in the systemd unit: `LimitRTPRIO=95` (PolyPI's service does this);
 - `sudo setcap cap_sys_nice+ep polypi`.
 
-SDL's device thread gets real-time priority from PolyPI (`raspberry-pi.md`). On the Mac the render thread gets the Mach
+SDL's device thread gets real-time priority from PolyPI (`raspberry-pi.md`); where rtkit runs (a desktop image, also when
+booted to the console) SDL has already marked the thread `SCHED_RESET_ON_FORK` through it, and PolyPI keeps that flag (an
+unprivileged process may not clear it: `SCHED_FIFO` was refused with EPERM). With PipeWire or PulseAudio the callback runs
+on the sound client's thread, which the server schedules itself: PolyPI leaves it alone. On the Mac the render thread gets the Mach
 real-time policy (`THREAD_TIME_CONSTRAINT_POLICY`: 2.9 ms period, up to 1 ms of work — like CoreAudio's I/O threads). With
 the user-interactive QoS alone the system sometimes pre-empted it for 4–16 ms in the middle of a block: "load" up to 559 %
 and occasional underruns on the demo projects; with the policy the worst block is ≤ 11 % and there are no underruns.

@@ -410,9 +410,13 @@ class SoundPage : public menu::Page
             return s + ", buffer " + std::to_string(a.buffer) + " (" + ms + " ms)";
         });
         heading("Settings (applied after a restart)");
-        deviceRow("Output device", "device", playback, ctx.audio.device)
-          .withHelp("hdmi, jack (3.5 mm), usb: the Pi's outputs by name; card:<id> a sound card");
-        deviceRow("Input device", "input_device", recording, ctx.audio.inputDevice);
+        if (ctx.audio.desktop)
+            deviceRow("Output device", ctx.audio.deviceKey.c_str(), playback, ctx.audio.device)
+              .withHelp("Desktop session: default = the desktop's sound server (PipeWire, PulseAudio)");
+        else
+            deviceRow("Output device", ctx.audio.deviceKey.c_str(), playback, ctx.audio.device)
+              .withHelp("hdmi, jack (3.5 mm), usb: the Pi's outputs by name; card:<id> a sound card");
+        deviceRow("Input device", ctx.audio.inputDeviceKey.c_str(), recording, ctx.audio.inputDevice);
         toggle(
           "Record input", [this] { return ctx.config.getBool("audio", "input", true); },
           [this](bool on) { save(*menuOf, ctx.config, "audio", "input", on ? "on" : "off"); })
