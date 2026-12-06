@@ -13,9 +13,13 @@ Tested on a Pi 2 Model B (Raspbian 13 trixie, 32-bit, `rpi-armhf`, console) and 
 desktop, 64-bit, `rpi-arm64`): there both the console (`--console`: KMSDRM 1920x1080, OpenGL ES 2, HDMI sound, either HDMI
 port) and the desktop (`--desktop`: a labwc Wayland window, PipeWire) — see "Pi 400" below. Pi 3/5 have not been run on
 hardware yet. X11 desktops (openbox) are checked in a Debian 13 arm64 VM (`development.md` → "The desktop VM") only.
-The packages were checked in that VM (`arm64.deb`: install, a new card filled, the window on labwc, `polypi-setup
---desktop` and `--service --console` across a reboot, `apt remove`/`purge` leaving nothing behind, lintian); no `.deb`
-has been installed on a Pi yet.
+The `arm64.deb` is checked on the Pi 400 (after removing an earlier `deploy_pi.sh` install): installing switches
+nothing on; `polypi` from the menu opens a labwc window and fills a new card (`~/PolyPI`); `polypi-setup --desktop`
+starts it at the next login with real-time priority; `--service --console --start` runs it on tty1, also after a
+reboot (KMSDRM 1920x1080, HDMI sound through ALSA); reinstalling over the running service leaves it running and says
+how to restart it; `apt remove` brings the desktop and the tty1 login back; after `purge` only the user's card and
+settings in the home folder remain. It was also checked in that VM, along with lintian. The `armhf.deb` has not been
+run on a Pi yet.
 
 ## Preparing the board
 1. Raspberry Pi Imager → Raspberry Pi OS **Lite**; in its settings: host name, user, network, SSH with keys only.
