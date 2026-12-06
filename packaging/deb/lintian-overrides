@@ -1,0 +1,4 @@
+# The menu entry runs polypi under systemd-cat, so its log is in the journal as on the console.
+polypi: desktop-command-not-in-package systemd-cat [usr/share/applications/polypi.desktop]
+# The firmware's own card files (texts it shows), copied onto the user's card at start, not documentation.
+polypi: package-contains-documentation-outside-usr-share-doc [usr/share/polypi/sd-card/*]

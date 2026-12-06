@@ -3,8 +3,13 @@
 # polypi and runs it with sudo; it can also be run by hand on the Pi:
 #   sudo ~/polypi/pi/setup_pi.sh [--user pi] [--dir ~pi/polypi] [--service] [--start] [--console | --desktop]
 #                                 [--uninstall]
+# The Debian package installs it as /usr/lib/polypi/pi/setup_pi.sh, run as "sudo polypi-setup [options]"
+# (scripts/make_deb.sh). Installed like that, the package owns the menu entry, the icon, the real-time limit
+# and /etc/default/polypi, so this script leaves them alone; its own state is in /var/lib/polypi.
 #     (no option)   packages, groups, real-time limit, Pi defaults in polypi.ini, the PolyPI entry in the
 #                   desktop's application menu (where there is a desktop)
+#     --user NAME   whose PolyPI it is (default: the user who ran sudo; for the package's --uninstall: the
+#                   user it was set up for)
 #     --service     also install and enable polypi.service: the tracker on tty1 at every boot
 #     --start       start the service now (stops the login prompt on tty1); with --desktop: start PolyPI
 #                   in the running desktop session (or start the desktop)
@@ -16,7 +21,11 @@
 #     --uninstall   remove the service, the menu entry and the autostart, give tty1 its login prompt back
 #                   (files stay); after --console, the desktop comes back at the next boot
 set -eu
-USER_NAME="${SUDO_USER:-pi}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PACKAGED=0
+[ "$HERE" = /usr/lib/polypi/pi ] && PACKAGED=1
+USER_NAME="${SUDO_USER:-}"
+[ "$USER_NAME" = root ] && USER_NAME=""
 DIR=""
 SERVICE=0
 START=0
@@ -32,7 +41,8 @@ while [ $# -gt 0 ]; do
     --console) CONSOLE=1; shift ;;
     --desktop) DESKTOP=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
-    *) echo "unknown option $1" >&2; exit 2 ;;
+    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option $1 (--help)" >&2; exit 2 ;;
   esac
 done
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
@@ -40,20 +50,39 @@ if [ "$DESKTOP" = 1 ] && { [ "$SERVICE" = 1 ] || [ "$CONSOLE" = 1 ]; }; then
   echo "--desktop is the window on a desktop; --service / --console the console: pick one" >&2
   exit 2
 fi
-HOME_DIR="$(getent passwd "$USER_NAME" | cut -d: -f6)"
-[ -n "$HOME_DIR" ] || { echo "no user $USER_NAME" >&2; exit 1; }
+if [ "$PACKAGED" = 1 ]; then
+  # The package: the program in /usr/lib/polypi, the service's helpers next to this script, the state in
+  # /var/lib/polypi (the user that was set up, for --uninstall when the package is removed).
+  STATE=/var/lib/polypi
+  [ -n "$DIR" ] || DIR=/usr/lib/polypi
+  [ -n "$USER_NAME" ] || USER_NAME="$(cat "$STATE/user" 2>/dev/null || true)"
+  LIB="$HERE"
+else
+  # scripts/deploy_pi.sh: the program in ~/polypi, the service's helpers copied to /usr/local/lib/polypi.
+  STATE=/usr/local/lib/polypi
+  LIB=/usr/local/lib/polypi
+fi
+[ -n "$USER_NAME" ] || USER_NAME=pi
+HOME_DIR="$(getent passwd "$USER_NAME" | cut -d: -f6 || true)"
+[ -n "$HOME_DIR" ] || { echo "no user $USER_NAME (--user NAME)" >&2; exit 1; }
 [ -n "$DIR" ] || DIR="$HOME_DIR/polypi"
-HERE="$(cd "$(dirname "$0")" && pwd)"
 # The default target before --console, to give the desktop back on --uninstall / --desktop.
-SAVED_TARGET=/usr/local/lib/polypi/default-target
+SAVED_TARGET="$STATE/default-target"
 MENU_ENTRY=/usr/share/applications/polypi.desktop
 ICON=/usr/share/icons/hicolor/scalable/apps/polypi.svg
 AUTOSTART="$HOME_DIR/.config/autostart/polypi.desktop"
+UNIT=/etc/systemd/system/polypi.service
+
+# A file this installation wrote (it starts $DIR/polypi). A package and a deploy_pi.sh copy on the same Pi
+# leave each other's service, autostart and menu entry alone.
+ours() { [ -f "$1" ] && grep -q "$DIR/polypi" "$1"; }
+# A file that belongs to an installed package (the menu entry and the icon of the Debian package).
+packaged_file() { dpkg-query -S "$1" >/dev/null 2>&1; }
 
 remove_service() {
-  [ -f /etc/systemd/system/polypi.service ] || return 0
+  ours "$UNIT" || return 0
   systemctl disable --now polypi.service 2>/dev/null || true
-  rm -f /etc/systemd/system/polypi.service
+  rm -f "$UNIT"
   systemctl daemon-reload
   systemctl enable getty@tty1.service
   systemctl start getty@tty1.service
@@ -68,13 +97,25 @@ restore_target() {
 
 if [ "$UNINSTALL" = 1 ]; then
   remove_service
-  rm -f "$MENU_ENTRY" "$ICON" "$AUTOSTART"
-  command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+  if ours "$AUTOSTART"; then
+    rm -f "$AUTOSTART"
+    echo "autostart on the desktop removed"
+  fi
+  if [ "$PACKAGED" = 0 ] && ours "$MENU_ENTRY" && ! packaged_file "$MENU_ENTRY"; then
+    rm -f "$MENU_ENTRY" "$ICON"
+    command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+  fi
   restore_target
+  [ "$PACKAGED" = 0 ] || rm -f "$STATE/user"
   exit 0
 fi
+if [ "$PACKAGED" = 1 ]; then
+  install -d "$STATE"
+  echo "$USER_NAME" > "$STATE/user"
+fi
 
-# ---- packages polypi loads at run time (SDL3 comes with polypi; KMSDRM needs Mesa's GBM/EGL/GLES)
+# ---- packages polypi loads at run time (SDL3 comes with polypi; KMSDRM needs Mesa's GBM/EGL/GLES).
+# The package depends on them, so with it this finds everything installed.
 need=""
 for p in libgbm1 libegl1 libgles2 libgl1-mesa-dri libdrm2 libudev1; do
   dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "ok installed" || need="$need $p"
@@ -99,11 +140,13 @@ for g in audio video render input; do
 done
 
 # ---- real-time priority for the audio render / MIDI threads in any login (ssh too; the service sets
-# LimitRTPRIO itself). Takes effect at the next login.
-cat > /etc/security/limits.d/95-polypi.conf <<'EOF'
+# LimitRTPRIO itself). Takes effect at the next login. The package ships this file itself.
+if [ "$PACKAGED" = 0 ]; then
+  cat > /etc/security/limits.d/95-polypi.conf <<'EOF'
 # PolyPI: SCHED_FIFO for the audio render and MIDI output threads (polypi.ini [audio] rt_priority)
 @audio - rtprio 95
 EOF
+fi
 
 # ---- Pi defaults in the user's polypi.ini (only keys not set yet: the user's choices stay).
 # Measured on a Pi 2 (docs/raspberry-pi.md): a 256-frame buffer gave occasional ALSA xruns, 512 none; the
@@ -123,12 +166,15 @@ if [ -x "$DIR/polypi" ]; then
   echo "${model:-unknown board}: Pi defaults (buffer $buffer, 4 render threads) in $ini"
 fi
 
-# ---- the service
-install -d /usr/local/lib/polypi
-install -m 755 "$HERE/governor.sh" "$HERE/stopped.sh" /usr/local/lib/polypi/
+# ---- the service's helpers (the package has them in /usr/lib/polypi/pi and /etc/default/polypi already)
+if [ "$PACKAGED" = 0 ]; then
+  install -d "$LIB"
+  install -m 755 "$HERE/governor.sh" "$HERE/stopped.sh" "$LIB/"
+fi
 [ -f /etc/default/polypi ] || install -m 644 "$HERE/polypi.default" /etc/default/polypi
-# ---- the application menu entry (any desktop: labwc, GNOME, KDE, Xfce, ...): a window on the desktop
-if [ -d /usr/share/applications ]; then
+# ---- the application menu entry (any desktop: labwc, GNOME, KDE, Xfce, ...): a window on the desktop.
+# The package has its own; a deploy_pi.sh copy next to the package does not overwrite it.
+if [ "$PACKAGED" = 0 ] && [ -d /usr/share/applications ] && ! packaged_file "$MENU_ENTRY"; then
   sed -e "s|@DIR@|$DIR|g" "$HERE/polypi.desktop" > "$MENU_ENTRY"
   chmod 644 "$MENU_ENTRY"
   install -D -m 644 "$HERE/polypi.svg" "$ICON"
@@ -137,8 +183,8 @@ if [ -d /usr/share/applications ]; then
 fi
 
 if [ "$SERVICE" = 1 ]; then
-  sed -e "s|@USER@|$USER_NAME|g" -e "s|@HOME@|$HOME_DIR|g" -e "s|@DIR@|$DIR|g" "$HERE/polypi.service" \
-    > /etc/systemd/system/polypi.service
+  sed -e "s|@USER@|$USER_NAME|g" -e "s|@HOME@|$HOME_DIR|g" -e "s|@DIR@|$DIR|g" -e "s|@LIB@|$LIB|g" \
+    "$HERE/polypi.service" > "$UNIT"
   systemctl daemon-reload
   # tty1 belongs to PolyPI at boot; the login prompt comes back when PolyPI is quit (stopped.sh).
   systemctl disable getty@tty1.service 2>/dev/null || true
@@ -171,12 +217,13 @@ if [ "$DESKTOP" = 1 ]; then
     fi
   fi
   exit 0
-elif [ -f "$AUTOSTART" ] && { [ "$SERVICE" = 1 ] || [ "$CONSOLE" = 1 ]; }; then
+elif ours "$AUTOSTART" && { [ "$SERVICE" = 1 ] || [ "$CONSOLE" = 1 ]; }; then
   rm -f "$AUTOSTART"
   echo "autostart on the desktop removed (console mode)"
 fi
 if [ "$CONSOLE" = 1 ]; then
   if [ "$desktop" = 1 ]; then
+    install -d "$STATE"
     systemctl get-default > "$SAVED_TARGET"
     systemctl set-default multi-user.target
     echo "boot to the console (multi-user.target): the desktop no longer starts; --uninstall brings it back"
@@ -193,9 +240,13 @@ elif [ "$desktop" = 1 ] && { [ "$SERVICE" = 1 ] || [ "$START" = 1 ]; }; then
 fi
 
 if [ "$START" = 1 ]; then
-  # The service conflicts with tty1's getty: stopped inside the start job, the getty hangs up tty1 and the
-  # SIGHUP killed the service's ExecStartPre once (systemd restarted it 2 s later). Stop it first.
-  systemctl stop getty@tty1.service 2>/dev/null || true
-  systemctl restart polypi.service
-  echo "polypi.service started"
+  if [ -f "$UNIT" ]; then
+    # The service conflicts with tty1's getty: stopped inside the start job, the getty hangs up tty1 and the
+    # SIGHUP killed the service's ExecStartPre once (systemd restarted it 2 s later). Stop it first.
+    systemctl stop getty@tty1.service 2>/dev/null || true
+    systemctl restart polypi.service
+    echo "polypi.service started"
+  else
+    echo "--start: no polypi.service (add --service, or --desktop for a window)" >&2
+  fi
 fi

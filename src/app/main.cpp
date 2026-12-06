@@ -126,10 +126,15 @@ int main(int argc, char** argv)
         return 0;
     }
     gDumpFramePath = args.dumpFrame;
-    // A program that carries the stock card content (the macOS app: Contents/Resources/sd-card) puts it on
-    // the card before the firmware mounts it, so a new card works from the first start.
+    // A program that carries the stock card content (the macOS app: Contents/Resources/sd-card; the Debian
+    // package: /usr/share/polypi/sd-card) puts it on the card before the firmware mounts it, so a new card
+    // works from the first start.
     if (const char* base = SDL_GetBasePath())
-        polypi::seedCard(std::string(base) + "sd-card", settings.sdRoot);
+    {
+        const std::string stock = polypi::stockCardDir(base);
+        if (!stock.empty())
+            polypi::seedCard(stock, settings.sdRoot);
+    }
     PLOG_I(kTag, "display: %s, audio: %s, SD card: %s", settings.display.c_str(), settings.audio.c_str(),
            settings.sdRoot.c_str());
 

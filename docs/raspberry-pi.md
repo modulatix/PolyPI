@@ -13,6 +13,9 @@ Tested on a Pi 2 Model B (Raspbian 13 trixie, 32-bit, `rpi-armhf`, console) and 
 desktop, 64-bit, `rpi-arm64`): there both the console (`--console`: KMSDRM 1920x1080, OpenGL ES 2, HDMI sound, either HDMI
 port) and the desktop (`--desktop`: a labwc Wayland window, PipeWire) — see "Pi 400" below. Pi 3/5 have not been run on
 hardware yet. X11 desktops (openbox) are checked in a Debian 13 arm64 VM (`development.md` → "The desktop VM") only.
+The packages were checked in that VM (`arm64.deb`: install, a new card filled, the window on labwc, `polypi-setup
+--desktop` and `--service --console` across a reboot, `apt remove`/`purge` leaving nothing behind, lintian); no `.deb`
+has been installed on a Pi yet.
 
 ## Preparing the board
 1. Raspberry Pi Imager → Raspberry Pi OS **Lite**; in its settings: host name, user, network, SSH with keys only.
@@ -23,6 +26,45 @@ hardware yet. X11 desktops (openbox) are checked in a Debian 13 arm64 VM (`devel
    ```sh
    ssh -t pi@<pi-address> sudo ~/polypi/pi/setup_pi.sh --user pi --dir /home/pi/polypi --service --start
    ```
+
+## Installing the package
+The ready-made Debian packages (README → "Install from packages"; built by `scripts/make_deb.sh`, `development.md` →
+"Packages") need no Mac: `polypi_<version>_armhf.deb` for a 32-bit OS, `_arm64.deb` for a 64-bit one
+(`dpkg --print-architecture`). They are built against Debian 12 (bookworm) and run on Raspberry Pi OS 12 and 13.
+```sh
+sudo apt install ./polypi_<version>_armhf.deb     # apt pulls in ALSA and Mesa if missing
+polypi                                            # try it
+sudo polypi-setup --service --start               # the tracker on tty1 at every boot (see below)
+```
+What it installs:
+
+| Path | What |
+|---|---|
+| `/usr/bin/polypi` → `/usr/lib/polypi/polypi` | the program; its own SDL 3.4 in `/usr/lib/polypi/libSDL3.so.0` (found through `RUNPATH=$ORIGIN`: Debian's SDL3 is older) |
+| `/usr/share/polypi/sd-card` | the firmware's card files: at every start PolyPI copies the missing or changed ones onto the card (`src/storage/CardSeed`); projects and samples are never touched |
+| `/usr/sbin/polypi-setup` | runs `/usr/lib/polypi/pi/setup_pi.sh` — the same script `deploy_pi.sh` uses, with the service files next to it |
+| `/usr/share/applications/polypi.desktop`, the `polypi` icon | the application menu entry (a desktop shows it at once) |
+| `/etc/default/polypi`, `/etc/security/limits.d/95-polypi.conf` | the service's options and the real-time limit of the `audio` group (conffiles) |
+| `/usr/share/doc/polypi/polypi.ini.example`, `man polypi`, `man polypi-setup` | every setting, the commands |
+
+Dependencies: `libc6`, `libstdc++6`, `libgcc-s1`, `libasound2t64 | libasound2` (renamed in trixie), and for the console
+`libdrm2 libgbm1 libegl1 libgles2 libgl1-mesa-dri libudev1`. A desktop brings its own Wayland/X11/PipeWire libraries.
+
+**Installing switches nothing on.** `sudo polypi-setup` (the user who ran `sudo`, or `--user NAME`) does what `setup_pi.sh`
+does below, except what the package already owns (the menu entry, the limit, `/etc/default/polypi`):
+- no option: the groups `audio video render input` and the per-board defaults in `~/.config/polypi/polypi.ini`;
+- `--service [--start]`: `polypi.service` on tty1 at boot; on Raspberry Pi OS with a desktop add `--console`;
+- `--desktop [--start]`: a window of the desktop, started at login;
+- `--uninstall`: undoes all of it (the service, the autostart, the console boot). The user it set up is kept in
+  `/var/lib/polypi/user`.
+
+Removing the package (`sudo apt remove polypi`) runs `polypi-setup --uninstall` first, so no service or autostart is
+left pointing at a removed program; `apt purge` also deletes the conffiles and `/var/lib/polypi`. The user's card
+(`~/PolyPI`), settings (`~/.config/polypi`) and the firmware's state (`~/.polypi`) stay.
+
+The package and a `deploy_pi.sh` installation can live on one Pi: each `setup_pi.sh` only touches the service, autostart
+and menu entry that start its own program, but there is one `polypi.service`. Switch with
+`~/polypi/pi/setup_pi.sh --uninstall` and then `polypi-setup --service`, or the other way round.
 
 ## Installing from the Mac
 ```sh
@@ -82,7 +124,7 @@ lxpanel). There are two ways to use PolyPI there; `setup_pi.sh` (and `deploy_pi.
 - `setup_pi.sh --service` (and `deploy_pi.sh`) warns when the system boots to a desktop and points to `--console` or
   `--desktop`.
 - `--console` makes the console the default (`systemctl set-default multi-user.target`, the previous target is kept in
-  `/usr/local/lib/polypi/default-target`); with `--start` it also stops the running desktop, and it removes the desktop
+  `/usr/local/lib/polypi/default-target`, with the package in `/var/lib/polypi/default-target`); with `--start` it also stops the running desktop, and it removes the desktop
   autostart. `setup_pi.sh --uninstall` (or `--desktop`) restores the desktop for the next boot. `raspi-config` → System
   Options → Boot → Console does the same by hand.
 - Only for a test, without changing the boot: `sudo chvt 1 && sudo systemctl restart polypi` — logind pauses the desktop

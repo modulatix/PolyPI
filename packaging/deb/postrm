@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+case "$1" in
+  remove)
+    rmdir /var/lib/polypi 2>/dev/null || true
+    ;;
+  purge)
+    rm -rf /var/lib/polypi
+    ;;
+esac
+exit 0

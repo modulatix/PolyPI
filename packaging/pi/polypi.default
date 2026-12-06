@@ -1,4 +1,4 @@
-# /etc/default/polypi - environment of polypi.service (installed once by setup_pi.sh, then yours).
+# /etc/default/polypi - environment of polypi.service (installed once by setup_pi.sh or by the package, then yours).
 # Extra command-line options for polypi (polypi --help), e.g. --log-level debug
 POLYPI_ARGS=
 # CPU governor while PolyPI runs: performance, ondemand, schedutil, powersave or keep.

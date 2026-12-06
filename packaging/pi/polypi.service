@@ -1,4 +1,4 @@
-# PolyPI on the Pi's console. Installed by setup_pi.sh with @USER@/@HOME@/@DIR@ filled in.
+# PolyPI on the Pi's console. Installed by setup_pi.sh (polypi-setup) with @USER@/@HOME@/@DIR@/@LIB@ filled in.
 # It takes tty1 instead of the login prompt (an "autologin" that starts the tracker): a logind session
 # on seat0 (PAMName=login) gives access to the display, keyboard and sound; the tty is muted for the
 # keyboard by SDL, so keys do not reach a shell. Quitting PolyPI (or its power-off) brings the
@@ -30,9 +30,9 @@ EnvironmentFile=-/etc/default/polypi
 # Real-time scheduling for the audio render and MIDI threads ([audio] rt_priority, [midi] rt_priority).
 LimitRTPRIO=95
 LimitMEMLOCK=infinity
-ExecStartPre=+/usr/local/lib/polypi/governor.sh
+ExecStartPre=+@LIB@/governor.sh
 ExecStart=@DIR@/polypi $POLYPI_ARGS
-ExecStopPost=+/usr/local/lib/polypi/stopped.sh
+ExecStopPost=+@LIB@/stopped.sh
 Restart=on-failure
 RestartSec=2
 

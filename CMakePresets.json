@@ -24,12 +24,24 @@
       "inherits": "base",
       "displayName": "Raspberry Pi, 64-bit OS (Pi 3 and later)",
       "toolchainFile": "${sourceDir}/cmake/rpi-arm64.cmake"
+    },
+    {
+      "name": "macos-release",
+      "inherits": "base",
+      "displayName": "The macOS app to hand out: arm64 + x86_64, macOS 13+, SDL3 from build/deps (scripts/make_macos_package.sh)",
+      "cacheVariables": {
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64",
+        "SDL3_DIR": "${sourceDir}/build/deps/sdl3/macos/lib/cmake/SDL3",
+        "POLYPI_BUILD_TESTS": "OFF"
+      }
     }
   ],
   "buildPresets": [
     { "name": "host", "configurePreset": "host" },
     { "name": "rpi-armhf", "configurePreset": "rpi-armhf" },
-    { "name": "rpi-arm64", "configurePreset": "rpi-arm64" }
+    { "name": "rpi-arm64", "configurePreset": "rpi-arm64" },
+    { "name": "macos-release", "configurePreset": "macos-release", "targets": ["macos_app"] }
   ],
   "testPresets": [
     { "name": "host", "configurePreset": "host", "output": { "outputOnFailure": true } }

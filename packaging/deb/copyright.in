@@ -1,0 +1,62 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: PolyPI
+Upstream-Contact: https://github.com/modulatix/PolyPI/issues
+Source: https://github.com/modulatix/PolyPI
+Comment: PolyPI runs the Polyend Tracker CE firmware as a Linux program. The program contains that firmware,
+ so whoever distributes it is bound by Polyend's license as well, in particular by its ban on commercial
+ clones (Part 2 below). PolyPI is a personal, non-commercial port. /usr/share/polypi/sd-card holds the
+ firmware's own card files (fonts, themes, texts, synth patches) from the same repository.
+
+Files: *
+Copyright: 2026 Oleg Pereverzev
+License: Expat
+
+Files: usr/lib/polypi/polypi usr/share/polypi/sd-card/*
+Copyright: 2020-2026 Polyend Sp. z o.o. and Polyend Tracker Community Edition Contributors
+License: Polyend-Tracker-CE
+Comment: The program is PolyPI's own code (Expat, above) linked with the Polyend Tracker CE firmware.
+ It also contains stb_image by Sean Barrett (public domain or Expat) and the font8x8 glyphs as found in
+ SDL (Zlib; the glyphs are public domain).
+
+Files: usr/lib/polypi/libSDL3.so.0
+Copyright: 1997-2026 Sam Lantinga <slouken@libsdl.org>
+License: Zlib
+
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in all
+ copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+
+License: Zlib
+ This software is provided 'as-is', without any express or implied
+ warranty.  In no event will the authors be held liable for any damages
+ arising from the use of this software.
+ .
+ Permission is granted to anyone to use this software for any purpose,
+ including commercial applications, and to alter it and redistribute it
+ freely, subject to the following restrictions:
+ .
+ 1. The origin of this software must not be misrepresented; you must not
+    claim that you wrote the original software. If you use this software
+    in a product, an acknowledgment in the product documentation would be
+    appreciated but is not required.
+ 2. Altered source versions must be plainly marked as such, and must not be
+    misrepresented as being the original software.
+ 3. This notice may not be removed or altered from any source distribution.
+
+License: Polyend-Tracker-CE
+@POLYPI_TRACKER_LICENSE@

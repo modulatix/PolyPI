@@ -63,4 +63,19 @@ int seedCard(const std::string& from, const std::string& card)
         PLOG_I(kTag, "%d stock card file(s) copied to %s", written, card.c_str());
     return written;
 }
+
+std::string stockCardDir(const std::string& programDir)
+{
+    if (programDir.empty())
+        return {};
+    const fs::path base(programDir);
+    for (const char* rel : {"sd-card", "../../share/polypi/sd-card", "../share/polypi/sd-card"})
+    {
+        std::error_code ec;
+        const fs::path dir = (base / rel).lexically_normal();
+        if (fs::is_directory(dir, ec))
+            return dir.string();
+    }
+    return {};
+}
 } // namespace polypi

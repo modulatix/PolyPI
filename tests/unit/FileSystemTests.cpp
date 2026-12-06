@@ -1,4 +1,5 @@
 // Tests of FileSystemImpl (the SD card on a host directory) against FatFS semantics.
+#include "storage/CardSeed.h"
 #include "storage/FileSystemImpl.h"
 #include "platform/Log.h"
 
@@ -6,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -646,6 +648,41 @@ void testRemountAndSetRoot(FileSystemImpl& fs, const std::string& root, const st
     CHECK(fs.exists("/other.txt"));
     CHECK(fs.setRoot(root));
 }
+// The stock card content: found next to the program in each install layout, copied without touching the
+// user's files, and a second run writes nothing.
+void testCardSeed(const std::string& base)
+{
+    using polypi::seedCard;
+    using polypi::stockCardDir;
+    // $TMPDIR on macOS ends in a slash: the paths are compared normalised.
+    const std::string pkg = std::filesystem::path(base + "/pkg").lexically_normal().string();
+    CHECK_EQ(stockCardDir(pkg + "/usr/lib/polypi/"), std::string());
+    CHECK_EQ(stockCardDir(""), std::string());
+    // The Debian package: /usr/lib/polypi/polypi, /usr/share/polypi/sd-card.
+    CHECK(std::system(("mkdir -p '" + pkg + "/usr/lib/polypi' '" + pkg + "/usr/share/polypi/sd-card/System/Themes' '" +
+                       pkg + "/usr/bin'").c_str()) == 0);
+    const std::string share = pkg + "/usr/share/polypi/sd-card";
+    CHECK_EQ(stockCardDir(pkg + "/usr/lib/polypi/"), share);
+    CHECK_EQ(stockCardDir(pkg + "/usr/lib/polypi"), share);
+    CHECK_EQ(stockCardDir(pkg + "/usr/bin/"), share); // a bin/ next to share/
+    // A folder of its own (the macOS app's Resources) wins.
+    CHECK(::mkdir((pkg + "/usr/bin/sd-card").c_str(), 0777) == 0);
+    CHECK_EQ(stockCardDir(pkg + "/usr/bin/"), pkg + "/usr/bin/sd-card");
+
+    writeHostFile(share + "/System/Themes/a.txt", "theme");
+    writeHostFile(share + "/.gitkeep", "");
+    const std::string card = base + "/seeded";
+    CHECK(::mkdir(card.c_str(), 0777) == 0);
+    CHECK(::mkdir((card + "/System").c_str(), 0777) == 0);
+    writeHostFile(card + "/mine.txt", "user");
+    CHECK_EQ(seedCard(share, card), 1);
+    CHECK_EQ(readHostFile(card + "/System/Themes/a.txt"), std::string("theme"));
+    CHECK_EQ(readHostFile(card + "/mine.txt"), std::string("user"));
+    struct stat st;
+    CHECK(::stat((card + "/.gitkeep").c_str(), &st) != 0);
+    CHECK_EQ(seedCard(share, card), 0);
+    CHECK_EQ(seedCard(base + "/nowhere", card), 0);
+}
 } // namespace
 
 // Optional argument: the directory to make the test cards in, e.g. a case-sensitive volume, to cover
@@ -664,6 +701,7 @@ int main(int argc, char** argv)
 
     testRootChecks(base);
     testNoCard(base);
+    testCardSeed(base);
     {
         FileSystemImpl fs;
         fs.init(root);

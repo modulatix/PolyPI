@@ -1,0 +1,13 @@
+#!/bin/sh
+# Removing the package undoes what "polypi-setup" switched on (the service, the desktop autostart, the
+# console boot), so nothing is left pointing at the removed program. The user's card (~/PolyPI) and
+# settings (~/.config/polypi) stay.
+set -e
+case "$1" in
+  remove|deconfigure)
+    if [ -f /var/lib/polypi/user ] && [ -x /usr/lib/polypi/pi/setup_pi.sh ]; then
+      /usr/lib/polypi/pi/setup_pi.sh --uninstall || echo "polypi: polypi-setup --uninstall failed" >&2
+    fi
+    ;;
+esac
+exit 0

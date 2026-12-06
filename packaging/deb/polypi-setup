@@ -1,0 +1,4 @@
+#!/bin/sh
+# System setup for the PolyPI package (packaging/pi/setup_pi.sh): nothing is switched on by installing the
+# package; this turns on what you choose.  sudo polypi-setup --help
+exec /usr/lib/polypi/pi/setup_pi.sh "$@"

@@ -1,4 +1,4 @@
-# Shared logic for Raspberry Pi cross toolchains (clang + lld + Debian bookworm sysroot).
+# Shared logic for Raspberry Pi cross toolchains (clang + lld + Debian bookworm sysroot), on macOS or Linux.
 # Expects RPI_TRIPLE, RPI_ARCH_FLAGS, RPI_SYSROOT_NAME, CMAKE_SYSTEM_PROCESSOR to be set.
 set(CMAKE_SYSTEM_NAME Linux)
 
@@ -11,15 +11,31 @@ if(NOT EXISTS "${RPI_SYSROOT}/usr/include")
   message(FATAL_ERROR "Sysroot not found: ${RPI_SYSROOT}\nRun: scripts/build_sdl3.sh ${RPI_SYSROOT_NAME_ARCH}  (makes the sysroot and the cross-built SDL3)")
 endif()
 
-# Homebrew LLVM (brew install llvm lld)
-find_program(RPI_CLANG   clang   PATHS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin NO_DEFAULT_PATH)
-find_program(RPI_CLANGXX clang++ PATHS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin NO_DEFAULT_PATH)
-find_program(RPI_LLVM_AR llvm-ar PATHS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin NO_DEFAULT_PATH)
-find_program(RPI_LLVM_RANLIB llvm-ranlib PATHS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin NO_DEFAULT_PATH)
-find_program(RPI_LLVM_STRIP llvm-strip PATHS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin NO_DEFAULT_PATH)
-find_program(RPI_LLD ld.lld PATHS /opt/homebrew/opt/lld/bin /usr/local/opt/lld/bin /opt/homebrew/opt/llvm/bin NO_DEFAULT_PATH)
-if(NOT RPI_CLANG OR NOT RPI_LLD)
-  message(FATAL_ERROR "Need Homebrew LLVM + lld: brew install llvm lld")
+# LLVM: clang + lld + llvm-ar/ranlib/strip. Looked up in $POLYPI_LLVM_DIR, Homebrew's llvm/lld (macOS:
+# brew install llvm lld), then PATH under the plain or versioned names of a Linux distribution
+# (apt install clang lld llvm: /usr/bin/clang, or clang-18 with llvm-ar-18...).
+set(_rpi_llvm_dirs $ENV{POLYPI_LLVM_DIR} /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin
+                   /opt/homebrew/opt/lld/bin /usr/local/opt/lld/bin)
+set(_rpi_llvm_versions 22 21 20 19 18 17 16 15)
+macro(rpi_find_llvm var tool)
+  find_program(${var} ${tool} PATHS ${_rpi_llvm_dirs} NO_DEFAULT_PATH)
+  if(NOT ${var})
+    set(_names ${tool})
+    foreach(_v ${_rpi_llvm_versions})
+      list(APPEND _names ${tool}-${_v})
+    endforeach()
+    find_program(${var} NAMES ${_names} NAMES_PER_DIR)
+  endif()
+endmacro()
+rpi_find_llvm(RPI_CLANG clang)
+rpi_find_llvm(RPI_CLANGXX clang++)
+rpi_find_llvm(RPI_LLVM_AR llvm-ar)
+rpi_find_llvm(RPI_LLVM_RANLIB llvm-ranlib)
+rpi_find_llvm(RPI_LLVM_STRIP llvm-strip)
+rpi_find_llvm(RPI_LLD ld.lld)
+if(NOT RPI_CLANG OR NOT RPI_CLANGXX OR NOT RPI_LLD OR NOT RPI_LLVM_AR)
+  message(FATAL_ERROR "Need clang, lld and the LLVM tools: brew install llvm lld (macOS), apt install clang lld llvm "
+                      "(Debian/Ubuntu), or POLYPI_LLVM_DIR=<dir with clang>")
 endif()
 
 set(CMAKE_C_COMPILER   "${RPI_CLANG}")

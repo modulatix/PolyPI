@@ -111,6 +111,15 @@ target_compile_options(tracker_core PRIVATE
   # The firmware is warning-heavy and was written for arm-none-eabi-gcc; keep the build readable.
   # Audit builds override it, e.g. -DPOLYPI_WARNING_FLAGS="-Wshorten-64-to-32;-Wreturn-type".
   ${POLYPI_WARNING_FLAGS})
+# util/3rdparty/enum_util.h probes enum values by converting them in a constant expression. clang 16-19
+# report an out-of-range value as an error that -w does not silence, where newer clang (Homebrew's) lets the
+# patched header's requires-check reject it. Turned off, the value is rejected by its name ("(E)5") instead.
+# Ubuntu 24.04's clang 18 builds the CI packages (.github/workflows/packages.yml).
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag(-Wno-enum-constexpr-conversion POLYPI_HAVE_WNO_ENUM_CONSTEXPR_CONVERSION)
+if(POLYPI_HAVE_WNO_ENUM_CONSTEXPR_CONVERSION)
+  target_compile_options(tracker_core PUBLIC $<$<COMPILE_LANGUAGE:CXX>:-Wno-enum-constexpr-conversion>)
+endif()
 # synth/makefile builds with -ffast-math (affects DSP results). Its -fsingle-precision-constant is
 # GCC-only; clang has no equivalent, so float literals in synth/ stay double (only slower, not different
 # where the code already uses `f` suffixes).

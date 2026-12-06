@@ -5,6 +5,8 @@ GenericName=Music tracker
 Comment=Polyend Tracker CE (Tracker+ firmware), played from the keyboard
 # The log goes to the journal under the same name as on the console: journalctl -t polypi
 Exec=systemd-cat -t polypi @DIR@/polypi
+# Skipped when the program is gone (an autostart entry left after removing it)
+TryExec=@DIR@/polypi
 Icon=polypi
 Terminal=false
 Categories=AudioVideo;Audio;Music;

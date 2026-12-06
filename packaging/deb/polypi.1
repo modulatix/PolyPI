@@ -1,0 +1,49 @@
+.TH POLYPI 1 "" "PolyPI" "User Commands"
+.SH NAME
+polypi \- Polyend Tracker CE on a Raspberry Pi, played from the keyboard
+.SH SYNOPSIS
+.B polypi
+[\fIoptions\fR]
+.SH DESCRIPTION
+.B polypi
+runs the Polyend Tracker CE firmware (Tracker+ feature set). On the console it takes the whole
+screen (KMSDRM) and plays through ALSA; in a desktop session it is a window (Wayland or X11) and
+plays through the desktop's sound server. The tracker is played from a USB keyboard: \fBF1\fR shows
+the keys, \fBF12\fR opens the PolyPI settings.
+.PP
+A directory plays the tracker's SD card, \fI~/PolyPI\fR by default. A new card is filled with the
+firmware's system files from \fI/usr/share/polypi/sd-card\fR at start; projects and samples are never
+touched.
+.PP
+\fBsudo polypi-setup\fR(8) starts PolyPI at boot or at the desktop login.
+.SH OPTIONS
+\fBpolypi \-\-help\fR lists every option. The most used:
+.TP
+.BI \-\-sd " dir"
+the directory that plays the SD card
+.TP
+.BI \-\-config " file"
+the settings file to use
+.TP
+.BR \-\-fullscreen ", " \-\-windowed
+the whole screen or a window
+.TP
+.B \-\-list\-audio\-devices
+print the sound cards and exit
+.TP
+.BI \-\-log\-level " level"
+debug, info, warn or error
+.SH FILES
+.TP
+.I ~/.config/polypi/polypi.ini
+settings (also \fI/boot/firmware/polypi.ini\fR, \fI/etc/polypi.ini\fR: the first found); an example
+with every key: \fI/usr/share/doc/polypi/polypi.ini.example\fR
+.TP
+.I ~/PolyPI
+the SD card
+.TP
+.I ~/.polypi
+the firmware's own settings
+.SH SEE ALSO
+.BR polypi\-setup (8),
+https://github.com/modulatix/PolyPI

@@ -1,0 +1,22 @@
+#!/bin/sh
+# PolyPI package: installing switches nothing on. The service, the console / desktop choice, the groups and
+# the Pi defaults come from "sudo polypi-setup" (packaging/pi/setup_pi.sh).
+set -e
+case "$1" in
+  configure)
+    if [ -z "${2:-}" ]; then
+      cat <<'EOF'
+PolyPI is installed: run "polypi" (a window on a desktop, the whole screen on the console).
+Nothing starts by itself. To set the Pi up for it (groups, Pi defaults) and choose how it starts:
+  sudo polypi-setup                       groups and Pi defaults only
+  sudo polypi-setup --service --start     the tracker on the console (tty1) at every boot
+  sudo polypi-setup --service --console   ... on Raspberry Pi OS with a desktop: boot to the console
+  sudo polypi-setup --desktop             a window of the desktop, started at login
+  sudo polypi-setup --help                everything; --uninstall undoes it
+EOF
+    elif [ -f /etc/systemd/system/polypi.service ] && systemctl is-active -q polypi.service 2>/dev/null; then
+      echo "PolyPI updated: the running tracker keeps the old version until \"sudo systemctl restart polypi\"."
+    fi
+    ;;
+esac
+exit 0

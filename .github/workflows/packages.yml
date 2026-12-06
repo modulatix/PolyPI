@@ -1,0 +1,178 @@
+# Ready-made PolyPI packages: the Debian packages for Raspberry Pi OS (32- and 64-bit) and the macOS app.
+# Every push and pull request uploads them as the run's artifacts; a tag v<version> (matching
+# project(polypi VERSION ...) in CMakeLists.txt) also publishes them as a GitHub release.
+# The same scripts build them locally: docs/development.md, "Packages".
+name: packages
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  deb:
+    name: deb (${{ matrix.arch }})
+    # Cross-compiled with Ubuntu's clang + lld against a Debian bookworm sysroot (cmake/rpi-common.cmake).
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [armhf, arm64]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0 # scripts/version.sh counts the commits and looks for the release tag
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang lld llvm cmake ninja-build libexpat1-dev \
+            rsync lintian
+          clang --version | head -1
+
+      - name: Cache key of the sysroot and SDL3
+        id: deps
+        run: echo "sdl=$(git -C external/SDL rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the sysroot and SDL3
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/deps/sysroots/bookworm-${{ matrix.arch }}
+            build/deps/sdl3/${{ matrix.arch }}
+          key: deps-${{ runner.os }}-${{ matrix.arch }}-${{ steps.deps.outputs.sdl }}-${{ hashFiles('scripts/make_sysroot.py', 'scripts/build_sdl3.sh', 'cmake/rpi-*.cmake') }}
+
+      - name: Sysroot and SDL3
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build_sdl3.sh ${{ matrix.arch }}
+
+      - name: Package
+        run: scripts/make_deb.sh ${{ matrix.arch }}
+
+      - name: Lintian
+        run: lintian --profile debian --fail-on error,warning --info build/packages/*.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polypi-deb-${{ matrix.arch }}
+          path: build/packages/*.deb
+          if-no-files-found: error
+
+  macos:
+    name: macOS app
+    runs-on: macos-15
+    env:
+      # Signing and notarization run only when these secrets exist (docs/development.md, "Packages").
+      HAVE_CERT: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Tools
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          cmake --version | head -1
+
+      - name: Cache key of SDL3
+        id: deps
+        run: echo "sdl=$(git -C external/SDL rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache SDL3
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/deps/sdl3/macos
+          key: deps-${{ runner.os }}-macos-${{ steps.deps.outputs.sdl }}-${{ hashFiles('scripts/build_sdl3.sh') }}
+
+      - name: SDL3 (arm64 + x86_64, macOS 13+)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build_sdl3.sh macos
+
+      # A Developer ID certificate (.p12, base64) in a keychain of this run, for codesign.
+      - name: Signing certificate
+        if: env.HAVE_CERT == 'true'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" # codesign looks for the identity here
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Package
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: scripts/make_macos_package.sh
+
+      - name: Smoke test
+        run: |
+          app=build/macos-release/PolyPI.app/Contents/MacOS/polypi
+          "$app" --sd "$RUNNER_TEMP/card" --display null --audio null --midi none --seconds 2
+          test -f "$RUNNER_TEMP/card/System/version.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polypi-macos
+          path: |
+            build/packages/*.zip
+            build/packages/*.dmg
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [deb, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          cat > notes.md <<EOF
+          Ready-made PolyPI $TAG:
+
+          - \`polypi_*_armhf.deb\`: Raspberry Pi OS 32-bit (Pi 2 and later), \`polypi_*_arm64.deb\`: 64-bit (Pi 3 and later).
+            Install with \`sudo apt install ./polypi_*.deb\`, then \`sudo polypi-setup --help\`.
+          - \`PolyPI-*-macos.dmg\` / \`.zip\`: the Mac app, macOS 13 or later, Apple Silicon and Intel.
+            If it is not notarized, open it the first time with right-click > Open (macOS 15 and later: System Settings >
+            Privacy & Security > Open Anyway).
+
+          Details: [README](https://github.com/$GH_REPO#install-from-packages).
+          EOF
+          gh release create "$TAG" --verify-tag --title "PolyPI ${TAG#v}" --notes-file notes.md \
+            --generate-notes -- *.deb *.zip *.dmg SHA256SUMS

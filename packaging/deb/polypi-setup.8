@@ -1,0 +1,43 @@
+.TH POLYPI-SETUP 8 "" "PolyPI" "System Administration"
+.SH NAME
+polypi\-setup \- choose how PolyPI starts on a Raspberry Pi
+.SH SYNOPSIS
+.B sudo polypi\-setup
+[\fB\-\-user\fR \fIname\fR] [\fB\-\-service\fR] [\fB\-\-start\fR] [\fB\-\-console\fR | \fB\-\-desktop\fR]
+.br
+.B sudo polypi\-setup \-\-uninstall
+.SH DESCRIPTION
+Installing the PolyPI package switches nothing on. \fBpolypi\-setup\fR does, for the user who ran
+\fBsudo\fR (or \fB\-\-user\fR): with no option it adds the user to the groups \fBaudio video render
+input\fR and writes the Raspberry Pi defaults (HDMI sound, the audio buffer for the board, four screen
+threads) into the keys of \fI~/.config/polypi/polypi.ini\fR that are not set yet.
+.TP
+.B \-\-service
+install and enable \fBpolypi.service\fR: the tracker takes tty1 at every boot. Quitting it gives tty1
+its login prompt back; a crash restarts it.
+.TP
+.B \-\-console
+on Raspberry Pi OS with a desktop: boot to the console instead, since the desktop holds the screen.
+.TP
+.B \-\-desktop
+PolyPI as a window of the desktop, started at login (XDG autostart); removes the service and undoes
+\fB\-\-console\fR.
+.TP
+.B \-\-start
+start it now: the service, or PolyPI in the running desktop session.
+.TP
+.B \-\-uninstall
+remove the service and the autostart, give tty1 its login prompt back, and after \fB\-\-console\fR
+boot to the desktop again. Removing the package does this too.
+.SH FILES
+.TP
+.I /etc/default/polypi
+extra options of the service (\fBPOLYPI_ARGS\fR) and the CPU governor (\fBPOLYPI_GOVERNOR\fR)
+.TP
+.I /var/lib/polypi
+the user that was set up, the boot target before \fB\-\-console\fR
+.SH SEE ALSO
+.BR polypi (1),
+.BR journalctl (1):
+.B journalctl \-t polypi
+shows the log

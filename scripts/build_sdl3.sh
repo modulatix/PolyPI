@@ -1,5 +1,9 @@
 #!/bin/sh
-# Cross-build SDL3 for Raspberry Pi. Usage: scripts/build_sdl3.sh [armhf|arm64]   (default: both)
+# Cross-build SDL3 for Raspberry Pi. Usage: scripts/build_sdl3.sh [armhf|arm64|macos]...   (default: armhf arm64)
+#
+# macos: SDL3 for the macOS app that is handed out (scripts/make_macos_package.sh) instead of Homebrew's, which
+# is built for the macOS it runs on: arm64 + x86_64, for macOS $POLYPI_MACOS_MIN (default 13.0) and later,
+# into build/deps/sdl3/macos.
 #
 # One libSDL3.so for the console and the desktop: KMSDRM + GLES (the console), Wayland (+ libdecor) and X11
 # (a desktop session), ALSA, PipeWire and PulseAudio. Everything but ALSA is loaded at run time
@@ -10,8 +14,24 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEPS="$ROOT/build/deps"
+ARCHS="${*:-armhf arm64}"
 
-# ---- host wayland-scanner: scanner.c + wayland-util.c against the macOS SDK's expat
+case " $ARCHS " in
+  *" macos "*)
+    MIN="${POLYPI_MACOS_MIN:-13.0}"
+    cmake -S "$ROOT/external/SDL" -B "$DEPS/sdl3-build/macos" -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="$DEPS/sdl3/macos" \
+      -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN" -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+      -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+    cmake --build "$DEPS/sdl3-build/macos"
+    cmake --install "$DEPS/sdl3-build/macos"
+    ARCHS="$(echo " $ARCHS " | sed 's/ macos / /g')"
+    ;;
+esac
+[ -n "$(echo "$ARCHS" | tr -d ' ')" ] || exit 0
+
+# ---- host wayland-scanner: scanner.c + wayland-util.c against expat (the macOS SDK; Linux: libexpat1-dev)
 SCANNER="$DEPS/host/bin/wayland-scanner"
 if [ ! -x "$SCANNER" ]; then
   WL=wayland-1.21.0
@@ -27,7 +47,7 @@ if [ ! -x "$SCANNER" ]; then
     "$S/src/scanner.c" "$S/src/wayland-util.c" -lexpat
 fi
 
-for ARCH in ${1:-armhf arm64}; do
+for ARCH in $ARCHS; do
   SYSROOT="$DEPS/sysroots/bookworm-$ARCH"
   want="$(sed -n 's/^SYSROOT_VERSION = //p' "$ROOT/scripts/make_sysroot.py")"
   have="$(cat "$SYSROOT/.sysroot-version" 2>/dev/null || echo 1)"
