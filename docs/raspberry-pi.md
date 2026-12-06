@@ -18,8 +18,10 @@ nothing on; `polypi` from the menu opens a labwc window and fills a new card (`~
 starts it at the next login with real-time priority; `--service --console --start` runs it on tty1, also after a
 reboot (KMSDRM 1920x1080, HDMI sound through ALSA); reinstalling over the running service leaves it running and says
 how to restart it; `apt remove` brings the desktop and the tty1 login back; after `purge` only the user's card and
-settings in the home folder remain. It was also checked in that VM, along with lintian. The `armhf.deb` has not been
-run on a Pi yet.
+settings in the home folder remain. It was also checked in that VM, along with lintian. The `armhf.deb` is checked on
+the Pi 2 with a fresh Raspberry Pi OS Lite: `apt` pulls in Mesa and the rest by itself, a new card is filled,
+`polypi-setup --service --start` runs it on tty1 at boot (KMSDRM 1920x1080, HDMI sound, buffer 512), and reinstall,
+`remove` and `purge` behave as on the Pi 400.
 
 ## Preparing the board
 1. Raspberry Pi Imager → Raspberry Pi OS **Lite**; in its settings: host name, user, network, SSH with keys only.
