@@ -1,0 +1,17 @@
+--- a/core/libs/NewDisplay/textBox.cpp
++++ b/core/libs/NewDisplay/textBox.cpp
+@@ -160,7 +160,14 @@
+         API_END();
+     }
+ 
++#ifdef PLATFORM_RPI
++    // PolyPI: a text box may be built before any text is set (Config's description box is created
++    // with none and hidden when an item has no hint). Address 0 is mapped memory on the i.MX RT, so
++    // strlen() there reads garbage without a fault; on Linux it is SIGSEGV. No text, no length.
++    textLength = (text != nullptr) ? strlen(text) : 0;
++#else
+     textLength = strlen(text);
++#endif
+     position = text;
+ 
+     API_COLOR(colors[0]);

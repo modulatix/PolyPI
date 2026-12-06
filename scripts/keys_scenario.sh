@@ -5,7 +5,8 @@
 # fly and kept after a restart, screen and pad settings applied at once and saved to polypi.ini. The
 # MIDI page with two virtual devices - routes saved to [midi] and shown the same after a restart. The
 # Sample Editor opened for the first time while the pattern plays (it used to crash behind the
-# "stop the pattern?" pop-up). Needs a window (cocoa on the Mac; on Linux any SDL video driver that can open one).
+# "stop the pattern?" pop-up). Every firmware screen (Config with all its sections, Master, Performance, File,
+# Song...) opened and walked, stopped and while playing (Config used to crash at once). Needs a window (cocoa on the Mac; on Linux any SDL video driver that can open one).
 #
 #   scripts/keys_scenario.sh [--build DIR] [--out DIR] [--shots]
 #     --build  build directory with polypi (default build/host/bin)
@@ -134,6 +135,17 @@ run "$ROOT/tests/keys/sample-edit-while-playing.keys" "$S" "$S/run.log" --window
 check "no crash behind the \"stop the pattern?\" pop-up" 'grep -q "sample editor ok" "$S/run.log"'
 check "Cancel and Yes leave the pop-up" '! cmp -s "$S/se-popup.png" "$S/se-cancel.png" && ! cmp -s "$S/se-popup.png" "$S/se-open.png"'
 check "Yes stops the sequencer" 'grep -q "sequencer stop" "$S/run.log"'
+
+echo "== every firmware screen, stopped and while playing"
+W="$OUT/screens"
+mkdir -p "$W"
+run "$ROOT/tests/keys/screens-sweep.keys" "$W" "$W/run.log" --window 1920x1080
+check "Config opens and every section is walked (it crashed on the hint box)" \
+  'grep -q "config stopped ok" "$W/run.log" && grep -q "config playing ok" "$W/run.log"'
+check "Config: the sections list and Info's text differ" '! same_body "$W/stopped-config.ppm" "$W/stopped-config-info.ppm"'
+check "every screen, stopped and playing, without a crash" \
+  '[ "$(grep -c " stopped ok" "$W/run.log")" = 11 ] && [ "$(grep -c " playing ok" "$W/run.log")" = 10 ] &&
+  grep -q "screens sweep ok" "$W/run.log"'
 
 if [ "$SHOTS" = 1 ]; then
   echo "== MIDI page screenshots"

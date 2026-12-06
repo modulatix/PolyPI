@@ -1,0 +1,111 @@
+# Every firmware screen opened and walked with the arrows, first with the sequencer stopped, then
+# while it plays. Config used to crash at once (SIGSEGV): its hint box is built with no text when an
+# item has no hint. Each "log ... ok" line proves the program was still alive at that point.
+wait 3000
+
+# ---- stopped ----
+tap F11                     # Config: every section, every item (the hint box shows and hides)
+wait 1000
+frame ${OUT}/stopped-config.ppm
+repeat 7 tap RIGHT DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN LEFT DOWN
+wait 300
+tap RIGHT                   # Info (the last section): the credits text
+wait 500
+frame ${OUT}/stopped-config-info.ppm
+tap LEFT
+log config stopped ok
+tap M                       # Master
+wait 800
+repeat 4 tap RIGHT DOWN
+log master stopped ok
+tap F5                      # Performance
+wait 800
+repeat 4 tap RIGHT DOWN
+log performance stopped ok
+tap F10                     # File
+wait 800
+repeat 4 tap RIGHT DOWN
+log file stopped ok
+tap F3                      # Song
+wait 800
+repeat 4 tap RIGHT DOWN
+log song stopped ok
+tap F4                      # Instrument Params
+wait 800
+repeat 4 tap RIGHT DOWN
+log params stopped ok
+tap F6                      # Sample Loading
+wait 800
+repeat 4 tap RIGHT DOWN
+log sample load stopped ok
+tap F7                      # Sample Playback
+wait 800
+repeat 4 tap RIGHT DOWN
+log sample play stopped ok
+tap F9                      # Sample Rec
+wait 800
+repeat 4 tap RIGHT DOWN
+log sample rec stopped ok
+tap F8                      # Sample Edit
+wait 800
+repeat 4 tap RIGHT DOWN
+log sample edit stopped ok
+tap F2                      # Pattern
+wait 800
+log pattern stopped ok
+
+# ---- playing ----
+tap SPACE
+wait 1000
+tap F11
+wait 1000
+frame ${OUT}/playing-config.ppm
+repeat 7 tap RIGHT DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN LEFT DOWN
+wait 300
+tap RIGHT
+wait 500
+tap LEFT
+log config playing ok
+tap M
+wait 800
+repeat 4 tap RIGHT DOWN
+log master playing ok
+tap F5
+wait 800
+repeat 4 tap RIGHT DOWN
+log performance playing ok
+tap F10
+wait 800
+repeat 4 tap RIGHT DOWN
+log file playing ok
+tap F3
+wait 800
+repeat 4 tap RIGHT DOWN
+log song playing ok
+tap F4
+wait 800
+repeat 4 tap RIGHT DOWN
+log params playing ok
+tap F6
+wait 800
+repeat 4 tap RIGHT DOWN
+log sample load playing ok
+tap F7
+wait 800
+repeat 4 tap RIGHT DOWN
+log sample play playing ok
+tap F9
+wait 800
+repeat 4 tap RIGHT DOWN
+log sample rec playing ok
+tap F8                      # Sample Edit: "stop the pattern?" pop-up, Cancel
+wait 1000
+tap 7
+wait 800
+log sample edit playing ok
+tap F2
+wait 800
+tap SPACE
+wait 500
+log screens sweep ok
+quit

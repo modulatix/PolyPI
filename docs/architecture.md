@@ -64,6 +64,7 @@ In order of preference:
 | 0007 native-synth-engines | the CHIP/OXIDE synths linked into the program instead of loading `.psyn` |
 | 0008 native-editor-effects | the Sample Editor effects linked in instead of loading `.ptfx` |
 | 0009 sample-editor-without-effect | the Sample Editor's `update()` skips its effect while there is none yet: opened for the first time behind the "stop the pattern?" / "sample too long" pop-up it read through a null pointer (SIGSEGV; the hardware has memory at address 0) |
+| 0010 text-box-without-text | a text box built with no text yet takes its length as 0 instead of `strlen(nullptr)`: Config's hint box is created empty and refreshed hidden when an item has no hint, so Config crashed as soon as it opened (SIGSEGV; the same address-0 read as 0009) |
 
 ## The platform (`src/platform` and neighbours, no SDL)
 - **Start-up** in the order of `PlatformTrackerIMX.cpp`: `getStartDisplayFunc()(platform)` → `platform.init()` →
