@@ -19,16 +19,22 @@ struct Card
     bool hdmi = false;
     bool usb = false;
     bool headphones = false; // the Pi's 3.5 mm jack (bcm2835)
+    // HDMI cards: whether a screen is plugged into this port (the DRM connector's status): 1 yes, 0 no,
+    // -1 unknown (no KMS connectors, or not as many HDMI connectors as HDMI cards).
+    int screen = -1;
 };
 
-// Cards from <procRoot>/cards (empty off Linux or without ALSA).
-std::vector<Card> listCards(const std::string& procRoot = "/proc/asound");
+// Cards from <procRoot>/cards (empty off Linux or without ALSA). The Nth HDMI card is matched with the Nth
+// HDMI-A connector in <drmRoot> (vc4hdmi0 = HDMI-A-1, vc4hdmi1 = HDMI-A-2 on a Pi 4/5).
+std::vector<Card> listCards(const std::string& procRoot = "/proc/asound", const std::string& drmRoot = "/sys/class/drm");
 
-// True for the names resolvePcm() handles: hdmi, hdmi2, jack (headphones, analog), usb, card:<id>, alsa:<pcm>.
+// True for the names resolvePcm() handles: hdmi, hdmi1, hdmi2, jack (headphones, analog), usb, card:<id>, alsa:<pcm>.
 bool isAlias(const std::string& value);
 
 // The ALSA PCM for an alias, or "" if no card fits (why says what is missing).
-//   hdmi / hdmiN   hdmi:CARD=<Nth HDMI card>,DEV=0
+//   hdmi           hdmi:CARD=<the first HDMI card with a screen>,DEV=0 (the first HDMI card if that is unknown;
+//                  none if no port has a screen: vc4-hdmi refuses to play there)
+//   hdmiN          hdmi:CARD=<Nth HDMI card>,DEV=0, the port N whether a screen is there or not
 //   jack           plughw:CARD=<the bcm2835 headphones card>,DEV=0
 //   usb            plughw:CARD=<first USB card>,DEV=0 (playback and capture)
 //   card:<id>      that card (hdmi: for an HDMI card, else plughw:)

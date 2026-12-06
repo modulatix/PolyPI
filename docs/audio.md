@@ -122,7 +122,7 @@ Nothing that blocks and could click: the device callback is only a memcpy from t
 | Key | Default | Option | What |
 |---|---|---|---|
 | `driver` | `sdl` | `--audio` | `sdl`, `wav`, `null`, `none` |
-| `device` | (default; `hdmi` on a Pi) | `--audio-device` | an index or part of a name from `polypi --list-audio-devices`; on Linux also `hdmi`, `hdmi2`, `jack`, `usb`, `card:<id>`, `alsa:<pcm>` (`AlsaCards`: raw `hw:` does not work for the Pi's HDMI) |
+| `device` | (default; `hdmi` on a Pi) | `--audio-device` | an index or part of a name from `polypi --list-audio-devices`; on Linux also `hdmi` (the HDMI port with a screen, by the KMS connector's status), `hdmi1`/`hdmi2` (a Pi 4's ports by number), `jack`, `usb`, `card:<id>`, `alsa:<pcm>` (`AlsaCards`: raw `hw:` does not work for the Pi's HDMI) |
 | `input_device` | (default) | `--audio-input-device` | the same for the input |
 | `desktop_device`, `desktop_input_device` | (default) | `--audio-device`, `--audio-input-device` | used instead of `device` / `input_device` in a Linux desktop session (Wayland or X11): empty = the desktop's sound server (PipeWire, PulseAudio), which holds the cards, so `hdmi:` and `plughw:` would be busy |
 | `input` | `on` | `--audio-input`, `--no-audio-input` | capture from the input (Sample Rec, line-in monitor) |

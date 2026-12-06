@@ -107,10 +107,14 @@ EOF
 
 # ---- Pi defaults in the user's polypi.ini (only keys not set yet: the user's choices stay).
 # Measured on a Pi 2 (docs/raspberry-pi.md): a 256-frame buffer gave occasional ALSA xruns, 512 none; the
-# screen renders in 11 ms with 4 threads instead of 21 ms with one. Faster boards keep 256.
+# screen renders in 11 ms with 4 threads instead of 21 ms with one. On a Pi 400 (Pi 4 family) 128 frames
+# played a demo song through HDMI for 4 minutes with screens and menus switching without an underrun or
+# xrun (8.7 ms queued instead of 14.5 ms; the stock demos load the audio thread under 12 %), and 4 threads
+# are still the fastest. Other boards (Pi 3, 5: not measured yet) keep 256.
 model="$(tr -d '\0' 2>/dev/null < /proc/device-tree/model || true)"
 case "$model" in
   *"Pi 2"*|*"Pi Zero 2"*) buffer=512 ;;
+  *"Pi 4"*|*"Pi 400"*|*"Compute Module 4"*) buffer=128 ;;
   *) buffer=256 ;;
 esac
 if [ -x "$DIR/polypi" ]; then
@@ -189,6 +193,9 @@ elif [ "$desktop" = 1 ] && { [ "$SERVICE" = 1 ] || [ "$START" = 1 ]; }; then
 fi
 
 if [ "$START" = 1 ]; then
+  # The service conflicts with tty1's getty: stopped inside the start job, the getty hangs up tty1 and the
+  # SIGHUP killed the service's ExecStartPre once (systemd restarted it 2 s later). Stop it first.
+  systemctl stop getty@tty1.service 2>/dev/null || true
   systemctl restart polypi.service
   echo "polypi.service started"
 fi

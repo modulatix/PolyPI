@@ -263,7 +263,40 @@ bool SdlAudio::open(AudioRenderer& r, const Options& o)
         PLOG_E(kTag, "no playback device matches '%s' (polypi --list-audio-devices)", o.device.c_str());
         return false;
     }
-    playback = SDL_OpenAudioDeviceStream(out, &spec, playbackCallback, this);
+    // A card by name may still be held for a moment by the desktop's sound server (PipeWire closes an idle
+    // card after ~5 s): switching from the desktop to the console found HDMI "Device or resource busy".
+    const uint64_t busySince = SDL_GetTicks();
+    bool busyLogged = false;
+    while ((playback = SDL_OpenAudioDeviceStream(out, &spec, playbackCallback, this)) == nullptr && !outPcm.empty() &&
+           std::strstr(SDL_GetError(), "busy") != nullptr && SDL_GetTicks() - busySince < 6000)
+    {
+        if (!busyLogged)
+            PLOG_W(kTag, "%s is busy (%s): waiting for it", outPcm.c_str(), SDL_GetError());
+        busyLogged = true;
+        SDL_Delay(250);
+    }
+    if (busyLogged && playback != nullptr)
+        PLOG_I(kTag, "%s free after %.1f s", outPcm.c_str(), (SDL_GetTicks() - busySince) / 1000.0);
+    if (playback == nullptr && !outPcm.empty())
+    {
+        // A card by name that is there but refuses to play (an HDMI port without a screen: vc4-hdmi says
+        // "Unknown error 524"): the HDMI port with a screen, else ALSA's own default device (on a Pi 4 that
+        // is HDMI 1 again) - sound beats silence.
+        const std::string screenPort = alsa::resolvePcm("hdmi", alsa::listCards());
+        for (const std::string& next : { screenPort, std::string() })
+        {
+            if (playback != nullptr || next == outPcm)
+                continue;
+            PLOG_W(kTag, "cannot open %s (%s): trying %s", outPcm.c_str(), SDL_GetError(),
+                   next.empty() ? "the default device" : next.c_str());
+            if (next.empty())
+                SDL_ResetHint(SDL_HINT_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE);
+            else
+                SDL_SetHint(SDL_HINT_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE, next.c_str());
+            outPcm = next;
+            playback = SDL_OpenAudioDeviceStream(out, &spec, playbackCallback, this);
+        }
+    }
     if (playback == nullptr)
     {
         PLOG_E(kTag, "cannot open the playback device: %s", SDL_GetError());
@@ -331,7 +364,7 @@ void SdlAudio::listDevices(const Options& o)
     {
         const auto cards = alsa::listCards();
         std::printf("ALSA outputs by name (recommended on the Pi; SDL's list above opens raw hw: devices):\n");
-        for (const char* alias : { "hdmi", "hdmi2", "jack", "usb" })
+        for (const char* alias : { "hdmi", "hdmi1", "hdmi2", "jack", "usb" })
         {
             std::string why;
             const std::string pcm = alsa::resolvePcm(alias, cards, &why);

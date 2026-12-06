@@ -4,8 +4,10 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <dirent.h>
 #include <fstream>
 #include <sys/stat.h>
+#include <utility>
 
 namespace polypi::alsa
 {
@@ -32,9 +34,43 @@ bool exists(const std::string& path)
 }
 
 std::string pcmFor(const Card& c) { return (c.hdmi ? "hdmi:CARD=" : "plughw:CARD=") + c.id + ",DEV=0"; }
+
+// "card1-HDMI-A-2" -> (1, 2); (-1, -1) for anything else.
+std::pair<int, int> hdmiConnector(const std::string& name)
+{
+    const size_t at = name.find("-HDMI-A-");
+    if (name.rfind("card", 0) != 0 || at == std::string::npos)
+        return { -1, -1 };
+    return { std::atoi(name.c_str() + 4), std::atoi(name.c_str() + at + 8) };
+}
+
+// Screen on each HDMI-A connector, in connector order: 1 connected, 0 not.
+std::vector<int> hdmiScreens(const std::string& drmRoot)
+{
+    std::vector<std::pair<std::pair<int, int>, int>> found;
+    if (DIR* d = ::opendir(drmRoot.c_str()))
+    {
+        while (const dirent* e = ::readdir(d))
+        {
+            const auto key = hdmiConnector(e->d_name);
+            if (key.first < 0)
+                continue;
+            std::ifstream in(drmRoot + "/" + e->d_name + "/status");
+            std::string status;
+            std::getline(in, status);
+            found.push_back({ key, trim(status) == "connected" ? 1 : 0 });
+        }
+        ::closedir(d);
+    }
+    std::sort(found.begin(), found.end());
+    std::vector<int> out;
+    for (const auto& f : found)
+        out.push_back(f.second);
+    return out;
+}
 } // namespace
 
-std::vector<Card> listCards(const std::string& procRoot)
+std::vector<Card> listCards(const std::string& procRoot, const std::string& drmRoot)
 {
     // " 0 [Headphones     ]: bcm2835_headpho - bcm2835 Headphones"
     std::vector<Card> cards;
@@ -57,6 +93,15 @@ std::vector<Card> listCards(const std::string& procRoot)
         c.headphones = !c.hdmi && !c.usb &&
                        (lower(c.id) == "headphones" || lower(c.driver).rfind("bcm2835", 0) == 0);
         cards.push_back(c);
+    }
+    const std::vector<int> screens = hdmiScreens(drmRoot);
+    const size_t hdmiCards = size_t(std::count_if(cards.begin(), cards.end(), [](const Card& c) { return c.hdmi; }));
+    if (hdmiCards > 0 && screens.size() == hdmiCards)
+    {
+        size_t n = 0;
+        for (Card& c : cards)
+            if (c.hdmi)
+                c.screen = screens[n++];
     }
     return cards;
 }
@@ -92,11 +137,21 @@ std::string resolvePcm(const std::string& value, const std::vector<Card>& cards,
                 return pcmFor(c);
         return fail("no such sound card");
     }
+    if (v == "hdmi")
+    {
+        // The port with a screen (on a Pi 4 either of two); vc4-hdmi will not open a port without one.
+        if (const Card* c = nth([](const Card& k) { return k.hdmi && k.screen == 1; }, 0))
+            return pcmFor(*c);
+        const Card* c = nth([](const Card& k) { return k.hdmi; }, 0);
+        if (c == nullptr)
+            return fail("no HDMI sound card (is a monitor connected? vc4-kms-v3d overlay?)");
+        return c->screen == 0 ? fail("no screen on any HDMI port") : pcmFor(*c);
+    }
     if (v.rfind("hdmi", 0) == 0)
     {
-        const int n = v.size() > 4 ? std::max(1, std::atoi(v.c_str() + 4)) - 1 : 0;
+        const int n = std::max(1, std::atoi(v.c_str() + 4)) - 1;
         const Card* c = nth([](const Card& k) { return k.hdmi; }, n);
-        return c ? pcmFor(*c) : fail("no HDMI sound card (is a monitor connected? vc4-kms-v3d overlay?)");
+        return c ? pcmFor(*c) : fail("no such HDMI port with sound");
     }
     if (v == "jack" || v == "headphones" || v == "analog")
     {
@@ -122,7 +177,10 @@ std::vector<std::string> menuChoices(const std::vector<Card>& cards, bool captur
         if (hdmi > 0)
             out.push_back("hdmi");
         if (hdmi > 1)
+        {
+            out.push_back("hdmi1");
             out.push_back("hdmi2");
+        }
         if (std::any_of(cards.begin(), cards.end(), [](const Card& c) { return c.headphones; }))
             out.push_back("jack");
     }

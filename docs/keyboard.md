@@ -62,7 +62,8 @@ the main layer. With **left Alt** held, any key does what it does in the main la
 `Esc` does not quit the program and does nothing in the tracker by default (in the menu it means "back/close").
 Note/Instr/Fx1/Fx2 are also on `Home/End/PgUp/PgDn` because they are held together with pads (e.g. "hold Instr + a pad"
 selects an instrument) while the letters are taken by the PADS layer. On a Mac keyboard without those keys use
-`Fn+←/→/↑/↓`.
+`Fn+←/→/↑/↓`. The Raspberry Pi 400's built-in keyboard works as it is (checked: `Caps Lock` and the pads, `F2`, `F12` without
+`Fn`, arrows, `Q`/`A`).
 
 ## PADS layer: the 4×12 grid
 

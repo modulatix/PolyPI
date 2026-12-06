@@ -9,11 +9,10 @@ X11, `--desktop`) or, with the desktop switched off, on the console (`--console`
 | `rpi-armhf` | Pi 2, 3, 4, 5, Zero 2 W | 32-bit |
 | `rpi-arm64` | Pi 3, 4, 5, Zero 2 W | 64-bit |
 
-Tested on a Pi 2 Model B (Raspbian 13 trixie, 32-bit, `rpi-armhf`) and a Pi 400 (Raspberry Pi OS 13 trixie with desktop,
-64-bit, `rpi-arm64`; the log shows KMSDRM on `HDMI-A-1` at 1920x1080 with OpenGL ES 2 and HDMI sound, but the picture was
-not seen: its HDMI link to the grabber carried sound and no video, a cable or port fault). Pi 3/5 have not been run on
-hardware yet. The desktop mode (`--desktop`: Wayland and X11 windows, PipeWire) is checked in a Debian 13 arm64 VM with
-labwc and openbox (`development.md` → "The desktop VM"), not yet on a Pi's own desktop.
+Tested on a Pi 2 Model B (Raspbian 13 trixie, 32-bit, `rpi-armhf`, console) and a Pi 400 (Raspberry Pi OS 13 trixie with
+desktop, 64-bit, `rpi-arm64`): there both the console (`--console`: KMSDRM 1920x1080, OpenGL ES 2, HDMI sound, either HDMI
+port) and the desktop (`--desktop`: a labwc Wayland window, PipeWire) — see "Pi 400" below. Pi 3/5 have not been run on
+hardware yet. X11 desktops (openbox) are checked in a Debian 13 arm64 VM (`development.md` → "The desktop VM") only.
 
 ## Preparing the board
 1. Raspberry Pi Imager → Raspberry Pi OS **Lite**; in its settings: host name, user, network, SSH with keys only.
@@ -66,8 +65,8 @@ lxpanel). There are two ways to use PolyPI there; `setup_pi.sh` (and `deploy_pi.
   console's `hdmi` would be busy there; the two settings are kept apart, and the F12 menu edits the one in use. A card
   by name still works (`desktop_device = hdmi`: ALSA directly, while the server leaves the card free).
 - Start: `/usr/share/applications/polypi.desktop` (the application menu, "Sound & Video"; icon `polypi`) and
-  `~/.config/autostart/polypi.desktop` (XDG autostart at login, which Raspberry Pi OS's desktop runs; checked with labwc +
-  `dex` and openbox in the VM, not yet on a Pi). Both start
+  `~/.config/autostart/polypi.desktop` (XDG autostart at login, which Raspberry Pi OS's desktop runs; checked on the
+  Pi 400 with labwc, and with labwc + `dex` and openbox in the VM). Both start
   `systemd-cat -t polypi ~/polypi/polypi`, so the log is in `journalctl -t polypi` as on the console.
 - `--desktop` removes `polypi.service` (it would fight the desktop for the screen), gives tty1 its login prompt back and
   undoes `--console` (the boot target saved by it). With `--start` it starts PolyPI in the running session
@@ -98,9 +97,15 @@ Log: `journalctl -t polypi -f` (not `-u polypi`: the process lives in its sessio
 governor: `/etc/default/polypi` (`POLYPI_ARGS`, `POLYPI_GOVERNOR`).
 
 ## Sound
-- `[audio] device = hdmi | hdmi2 | jack | usb | card:<id> | alsa:<pcm>` (resolved by `src/audio/AlsaCards`;
+- `[audio] device = hdmi | hdmi1 | hdmi2 | jack | usb | card:<id> | alsa:<pcm>` (resolved by `src/audio/AlsaCards`;
   `polypi --list-audio-devices` shows the result). SDL's raw `hw:` devices do not work for the Pi's HDMI (it takes IEC958).
-- No such device (HDMI without a screen, USB card unplugged) — the default device, with a warning in the log.
+- `hdmi` is the HDMI port with a screen: a Pi 4 has two, and `vc4-hdmi` refuses to play on a port without one ("Unknown
+  error 524"). The Nth HDMI sound card is matched with the Nth `HDMI-A` connector in `/sys/class/drm` (`vc4hdmi0` =
+  `HDMI-A-1`); `hdmi1`/`hdmi2` name a port whether a screen is there or not.
+- No such device (no screen on any HDMI port, USB card unplugged) or one that will not open — the HDMI port with a screen,
+  else the default device, with a warning in the log. A card still held by the desktop's PipeWire (it lets an idle card go
+  after ~5 s; seen when switching from `--desktop` to `--console`) is waited for up to 6 s.
+- The Pi 400 has no 3.5 mm jack (`jack` → the default device).
 - Input (Sample Rec): the Pi has no microphone input of its own — use a USB sound card (`input_device = usb`).
 - In a desktop session `[audio] desktop_device` / `desktop_input_device` apply instead (empty: PipeWire), see above.
 - The render thread and SDL's device thread run in real time (`SCHED_FIFO`, `[audio] rt_priority`, by default 70/71).
@@ -109,19 +114,50 @@ governor: `/etc/default/polypi` (`POLYPI_ARGS`, `POLYPI_GOVERNOR`).
 ## Per-board defaults
 `setup_pi.sh` writes only keys that are not set yet:
 
-| Key | Pi 2 / Zero 2 | Pi 3+ | Why |
-|---|---|---|---|
-| `[audio] device` | `hdmi` | `hdmi` | an HDMI screen is the main use case |
-| `[audio] buffer` | 512 | 256 | at 256 the Pi 2 has occasional xruns; 512 = 26 ms latency |
-| `[video] render_threads` | 4 | 4 | a frame drops from 21 to 11 ms on the Pi 2 |
-| CPU governor | `performance` | `performance` | no frequency jumps under audio peaks |
+| Key | Pi 2 / Zero 2 | Pi 4 / 400 / CM4 | Pi 3, 5 | Why |
+|---|---|---|---|---|
+| `[audio] device` | `hdmi` | `hdmi` | `hdmi` | an HDMI screen is the main use case |
+| `[audio] buffer` | 512 | 128 | 256 | at 256 the Pi 2 has occasional xruns (512 = 26 ms queued); the Pi 400 plays at 128 without one (8.7 ms queued instead of 14.5); Pi 3/5 not measured |
+| `[video] render_threads` | 4 | 4 | 4 | a frame drops from 21 to 11 ms on the Pi 2, from 11.6 to 5.3 ms (the heaviest scene) on the Pi 400 |
+| CPU governor | `performance` | `performance` | `performance` | no frequency jumps under audio peaks (console only) |
 
 ## Performance (Pi 2, 900 MHz)
 - All 21 demo projects of the stock card play without underruns; audio load averages 7–15 %, with peaks up to 50 %.
 - A frame of the emulated screen takes 11–12 ms on 4 threads (the goal was < 8 ms), bound by memory bandwidth.
   Room left: redrawing only the changed areas, presenting without a copy through vc4.
 
+## Pi 400 (Cortex-A72 1.8 GHz, 4 GB, `rpi-arm64`)
+Raspberry Pi OS 13 trixie with desktop, kernel 6.18; checked through the HDMI grabber, `journalctl -t polypi` and the
+card copy (`--audio-file`). Pictures: `docs/screenshots/pi400-*.png`.
+- **Console** (`deploy_pi.sh --arch arm64 --console --service --start`): KMSDRM 1920x1080, OpenGL ES 2, HDMI sound.
+  `pi_check.sh`: every `fit` mode matches `--dump-frame` (PSNR 27–29 dB through the grabber's H.264), the F12 menu, the
+  pad grid and F1 through `polypi_uinput`, the demo song through HDMI (44099 Hz by the Pi's clock, no underruns or ALSA
+  xruns, the card copy without dropouts). `keys_scenario.sh` run on the board itself (KMSDRM): all 25 checks pass.
+  After `sudo reboot` the tracker is on screen in about 45 s (systemd: 25 s to `multi-user.target`).
+- **Both HDMI ports**: KMSDRM takes the connected one; sound follows it (`hdmi` above).
+- **The built-in keyboard** ("Raspberry Pi Internal Keyboard", USB): `Caps Lock` (PADS layer), pads, `F2`, `F12` (no
+  `Fn` needed), arrows and `Q`/`A` reach the tracker; pads sound through HDMI.
+- **Typing a path** (F12 → SD card → Type a path) through evdev: capitals with `Shift`, `_ - . / ~`.
+- **Audio load** (the render thread's share of real time): the 21 stock demos 30 s each (`polypi_audio_test --projects`)
+  average 1.1–2.3 %, peaks up to 8 %, no underruns; the CHIP synth live 1.7 % / 8.6 %; the 11 Sample Editor effects and
+  OXIDE (`polypi_plugins_test` on the board) pass. A demo song for 4 minutes at a 128-frame buffer with screens, the F12
+  menu and help switching every second: no underrun, no xrun (`device burst 256`: vc4-hdmi takes two periods at a time).
+- **Screen** (`ft81x_bench`, ms per frame, 1 → 4 threads): pattern 3.0 → 2.3, blending 9.3 → 5.1, bitmaps 11.6 → 5.3.
+  In the tracker: the emulator 2.3 ms on average (max 3–6), presenting 4.6 ms.
+- **Desktop** (`--desktop`: labwc, PipeWire): lightdm logs in, labwc starts PolyPI from XDG autostart as a 1600x960
+  Wayland window (`--fullscreen`: the whole screen); "Sound & Video" → PolyPI in the panel's menu starts it too; keys and
+  `Caps Lock` reach the window through the compositor; the sound goes to PipeWire's HDMI sink (heard on its monitor and in
+  the grabber). Heavier than the console (no `performance` governor, the compositor): the emulator 5.5–7.4 ms, audio load
+  7 % on average with peaks of 24 %, no underruns. `--console` ↔ `--desktop` switch both ways with `deploy_pi.sh … --start`.
+- **USB MIDI** (a Behringer Swing keyboard): hot-plugged, shown in F12 → MIDI as device 3 with its USB path
+  (`usb-1-1.2`), connected to the "PolyPI" port, its notes light `<< in`. The Swing refuses MIDI sent to it (ALSA:
+  "No such device"; logged at most 5 times).
+
 ## Checking without a person
 - Keys: `polypi_uinput` (a virtual USB keyboard on the Pi) + `scripts/pi_keys.py` on the Mac play the same
   `tests/keys/*.keys` scripts over SSH.
 - Screen and sound: an HDMI grabber on the Mac (`development.md` → "Test board"), `scripts/pi_check.sh [--shots]`.
+- `polypi` started over SSH has no console of its own, so SDL cannot mute the console keyboard: keys of the virtual (or a
+  real) keyboard also reach tty1 — on a desktop image, whose tty1 logs `pi` in by itself, a shell that runs them.
+  `pi_check.sh` stops tty1's getty while it runs (and brings it or the service back); do the same for a manual test:
+  `sudo systemctl stop polypi getty@tty1`. `polypi.service` owns tty1 and mutes it.

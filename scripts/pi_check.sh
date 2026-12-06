@@ -44,7 +44,14 @@ if "${SSH[@]}" systemctl is-active --quiet polypi.service; then
   service_was_active=1
   "${SSH[@]}" sudo -n systemctl stop polypi.service
 fi
-restore() { [ "$service_was_active" = 1 ] && "${SSH[@]}" sudo -n systemctl start polypi.service || true; }
+# polypi started over ssh has no console of its own, so SDL cannot mute the console keyboard: the
+# virtual keyboard's keys would also reach tty1's login prompt or, on a desktop image (autologin on
+# tty1), a shell that runs them. No getty on tty1 while the checks run.
+"${SSH[@]}" sudo -n systemctl stop getty@tty1.service
+restore() {
+  if [ "$service_was_active" = 1 ]; then "${SSH[@]}" sudo -n systemctl start polypi.service || true
+  else "${SSH[@]}" sudo -n systemctl start getty@tty1.service || true; fi
+}
 trap restore EXIT
 # polypi on the Pi in the background (ssh returns at once); waits until it has quit.
 pi_start() { "${SSH[@]}" "cd ~/polypi && (nohup ./polypi $* > /tmp/pi-check.log 2>&1 &)"; }
@@ -60,7 +67,9 @@ if want video; then
       stretch) geo="1920:1080:0:0" ;;
     esac
     IFS=: read -r w h x y <<<"$geo"
-    pi_start --seconds 14 --fit "$mode" --filter nearest --dump-frame /tmp/pi-frame.ppm --audio none --pads-overlay off
+    # The grabber's stream starts at a key frame, which comes every ~7 s at its real ~5 fps: the
+    # tracker stays on screen long enough for that.
+    pi_start --seconds 30 --fit "$mode" --filter nearest --dump-frame /tmp/pi-frame.ppm --audio none --pads-overlay off
     sleep 10
     grab "$OUT/fit-$mode.png"
     pi_wait

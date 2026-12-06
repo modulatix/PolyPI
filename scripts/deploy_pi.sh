@@ -17,7 +17,7 @@
 #                 in the running desktop session now (setup_pi.sh --desktop). Not with --service/--console.
 #                 The application menu entry is installed either way.
 #     --no-setup  only copy files (no sudo): binary, libSDL3, tools, card
-#     --tests     also copy the test programs (polypi_*_test, ft81x_bench)
+#     --tests     also copy the test programs (polypi_*_test(s), ft81x_bench)
 #     --ssh-config  an ssh config file for the host (scripts/desktop_vm.sh deploy: the QEMU VM)
 #
 # On the Pi:  ~/polypi/polypi, ~/polypi/lib/libSDL3.so.0, ~/polypi/polypi_uinput, ~/polypi/pi/ (setup,
@@ -72,7 +72,8 @@ if [ "$BUILD" = 1 ]; then
   [ -f "$ROOT/build/deps/sdl3/$ARCH/lib/libSDL3.so.0" ] || "$ROOT/scripts/build_sdl3.sh" "$ARCH"
   [ -f "$ROOT/build/rpi-$ARCH/build.ninja" ] || cmake --preset "rpi-$ARCH" -S "$ROOT" >/dev/null
   targets=(polypi polypi_uinput)
-  [ "$TESTS" = 1 ] && targets+=(polypi_platform_tests polypi_input_tests polypi_fs_tests polypi_audio_test ft81x_bench)
+  [ "$TESTS" = 1 ] && targets+=(polypi_platform_tests polypi_input_tests polypi_fs_tests polypi_audio_test \
+    polypi_plugins_test polypi_midi_test ft81x_bench)
   cmake --build "$ROOT/build/rpi-$ARCH" --target "${targets[@]}"
 fi
 
@@ -89,7 +90,7 @@ rsync -az "$ROOT/packaging/pi/setup_pi.sh" "$ROOT/packaging/pi/governor.sh" "$RO
 rsync -az "$ROOT/packaging/macos/PolyPI.svg" "$HOST:polypi/pi/polypi.svg"
 if [ "$TESTS" = 1 ]; then
   rsync -az "$B"/polypi_platform_tests "$B"/polypi_input_tests "$B"/polypi_fs_tests "$B"/polypi_audio_test \
-    "$B"/ft81x_bench "$HOST:polypi/"
+    "$B"/polypi_plugins_test "$B"/polypi_midi_test "$B"/ft81x_bench "$HOST:polypi/"
 fi
 
 if [ "$NO_SD" = 0 ]; then

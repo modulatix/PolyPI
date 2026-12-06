@@ -1,4 +1,5 @@
 // Tests of the PolyPI platform pieces that do not need the firmware running.
+#include "audio/AlsaCards.h"
 #include "platform/ConfigManagerImpl.h"
 #include "platform/CrcCalculatorImpl.h"
 #include "platform/HardwareGlue.h"
@@ -7,6 +8,7 @@
 #include "platform/TimerImpl.h"
 #include "polypi_irq.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -334,6 +336,47 @@ void testAudioInterrupt()
     again.join();
     CHECK(got.load());
 }
+// [audio] device = hdmi on a Pi 4: the port with the screen (a /proc/asound and /sys/class/drm made up).
+void testAlsaHdmiPorts()
+{
+    namespace alsa = polypi::alsa;
+    const std::string root = tempDir(), proc = root + "/asound", drm = root + "/drm";
+    ::mkdir(proc.c_str(), 0777);
+    ::mkdir(drm.c_str(), 0777);
+    writeFile(proc + "/cards", " 0 [vc4hdmi0       ]: vc4-hdmi - vc4-hdmi-0\n                      vc4-hdmi-0\n"
+                               " 1 [vc4hdmi1       ]: vc4-hdmi - vc4-hdmi-1\n                      vc4-hdmi-1\n");
+    auto connector = [&](const char* name, const char* status) {
+        ::mkdir((drm + "/" + name).c_str(), 0777);
+        writeFile(drm + "/" + name + "/status", std::string(status) + "\n");
+    };
+    connector("card1-HDMI-A-1", "disconnected");
+    connector("card1-HDMI-A-2", "connected");
+    connector("card1-Writeback-1", "unknown");
+    auto cards = alsa::listCards(proc, drm);
+    CHECK_EQ(cards.size(), size_t(2));
+    CHECK_EQ(cards[0].screen, 0);
+    CHECK_EQ(cards[1].screen, 1);
+    CHECK_EQ(alsa::resolvePcm("hdmi", cards), std::string("hdmi:CARD=vc4hdmi1,DEV=0"));
+    CHECK_EQ(alsa::resolvePcm("hdmi1", cards), std::string("hdmi:CARD=vc4hdmi0,DEV=0"));
+    CHECK_EQ(alsa::resolvePcm("HDMI2", cards), std::string("hdmi:CARD=vc4hdmi1,DEV=0"));
+    CHECK_EQ(alsa::resolvePcm("hdmi3", cards), std::string());
+    // Both screens: the first port. None: no PCM (the default device takes over).
+    writeFile(drm + "/card1-HDMI-A-1/status", "connected\n");
+    CHECK_EQ(alsa::resolvePcm("hdmi", alsa::listCards(proc, drm)), std::string("hdmi:CARD=vc4hdmi0,DEV=0"));
+    writeFile(drm + "/card1-HDMI-A-1/status", "disconnected\n");
+    writeFile(drm + "/card1-HDMI-A-2/status", "disconnected\n");
+    std::string why;
+    CHECK_EQ(alsa::resolvePcm("hdmi", alsa::listCards(proc, drm), &why), std::string());
+    CHECK_EQ(why, std::string("no screen on any HDMI port"));
+    // No KMS connectors to go by (or not one per card): the first HDMI card, as before.
+    cards = alsa::listCards(proc, root + "/no-drm");
+    CHECK_EQ(cards[1].screen, -1);
+    CHECK_EQ(alsa::resolvePcm("hdmi", cards), std::string("hdmi:CARD=vc4hdmi0,DEV=0"));
+    const auto choices = alsa::menuChoices(cards, false);
+    CHECK(std::find(choices.begin(), choices.end(), "hdmi1") != choices.end());
+    CHECK(std::find(choices.begin(), choices.end(), "hdmi2") != choices.end());
+}
+
 } // namespace
 
 int main()
@@ -346,6 +389,7 @@ int main()
     testConfigManager();
     testTimer();
     testAudioInterrupt();
+    testAlsaHdmiPorts();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

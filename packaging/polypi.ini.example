@@ -54,10 +54,11 @@ render_threads = 1
 driver = sdl
 ; Playback / capture device: empty or "default", an index or a part of the name as printed by
 ; polypi --list-audio-devices. --audio-device / --audio-input-device override them.
-; On Linux (ALSA) the outputs also go by name: hdmi (hdmi2: the Pi 4's second port), jack (the 3.5 mm
-; output), usb (the first USB sound card), card:<id> (a card from /proc/asound/cards), alsa:<pcm> (any
-; ALSA PCM, aplay -L). Use these on the Pi: SDL's own list opens raw hw: devices, which the Pi's HDMI
-; refuses. A named card that is missing (no HDMI monitor, USB card unplugged) falls back to the default.
+; On Linux (ALSA) the outputs also go by name: hdmi (the HDMI port with a screen; hdmi1 / hdmi2: the Pi 4's
+; ports by number), jack (the 3.5 mm output), usb (the first USB sound card), card:<id> (a card from
+; /proc/asound/cards), alsa:<pcm> (any ALSA PCM, aplay -L). Use these on the Pi: SDL's own list opens raw hw:
+; devices, which the Pi's HDMI refuses. A named card that is missing or will not open (no screen on that HDMI
+; port, USB card unplugged) falls back to the HDMI port with a screen, then to the default device.
 ; scripts/deploy_pi.sh sets device = hdmi if it is empty.
 device =
 input_device =
