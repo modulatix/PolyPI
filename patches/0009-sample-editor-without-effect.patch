@@ -1,0 +1,19 @@
+--- a/core/interface/sampleEditor/fSampleEdit.cpp
++++ b/core/interface/sampleEditor/fSampleEdit.cpp
+@@ -333,6 +333,16 @@
+         refreshPlayhead();
+     }
+ 
++#ifdef PLATFORM_RPI
++    // PolyPI: start() leaves currentEffect unset when the editor opens for the first time behind
++    // the "stop the pattern?" or "sample too long" pop-up (the sequencer plays, or the sample is
++    // too long). Address 0 is mapped memory on the i.MX RT, so the hardware likely reads garbage
++    // there without a fault; on Linux it is SIGSEGV. Nothing to update until start() picks one.
++    if (currentEffect == nullptr)
++    {
++    }
++    else
++#endif
+     if (!currentEffect->isDataLoaded() && currentEffect->getLoadingState())
+     {
+         currentEffect->update();

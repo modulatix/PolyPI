@@ -63,6 +63,7 @@ In order of preference:
 | 0006 clang-libcxx-compat | small clang/libc++ fixes (constants in `case`, `strchr`, `__fp16`, `enum_util.h`) |
 | 0007 native-synth-engines | the CHIP/OXIDE synths linked into the program instead of loading `.psyn` |
 | 0008 native-editor-effects | the Sample Editor effects linked in instead of loading `.ptfx` |
+| 0009 sample-editor-without-effect | the Sample Editor's `update()` skips its effect while there is none yet: opened for the first time behind the "stop the pattern?" / "sample too long" pop-up it read through a null pointer (SIGSEGV; the hardware has memory at address 0) |
 
 ## The platform (`src/platform` and neighbours, no SDL)
 - **Start-up** in the order of `PlatformTrackerIMX.cpp`: `getStartDisplayFunc()(platform)` → `platform.init()` →

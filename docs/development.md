@@ -103,7 +103,7 @@ scripts/make_macos_package.sh             # → build/packages/PolyPI-<version>-
 | What | How | Time |
 |---|---|---|
 | unit tests (platform, input, files, MIDI incl. the CoreMIDI backend, FT81x rendering) | `ctest --preset host` | seconds |
-| keyboard, overlays, F12 menu (`tests/keys` scripts) | `scripts/keys_scenario.sh [--shots]` | ~2 min |
+| keyboard, overlays, F12 menu, Sample Editor while playing (`tests/keys` scripts) | `scripts/keys_scenario.sh [--shots]` | ~2 min |
 | sound: rendering, recording, export, every demo | `scripts/audio_check.sh [--live] [--projects build/stock-sd]` | ~1–10 min |
 | MIDI: routes, clock, hot-plugging | `scripts/midi_check.sh` | ~1 min |
 | synths and effects, projects with unavailable synths | `scripts/plugins_check.sh [--projects build/stock-sd]` | ~1 min |

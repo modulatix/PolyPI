@@ -3,7 +3,9 @@
 # the main scenario: new project -> notes from the pads -> encoder edits -> Save As -> new project ->
 # Open; and the pad grid's autohide. The port settings menu (F12) - SD card folder changed on the
 # fly and kept after a restart, screen and pad settings applied at once and saved to polypi.ini. The
-# MIDI page with two virtual devices - routes saved to [midi] and shown the same after a restart. Needs a window (cocoa on the Mac; on Linux any SDL video driver that can open one).
+# MIDI page with two virtual devices - routes saved to [midi] and shown the same after a restart. The
+# Sample Editor opened for the first time while the pattern plays (it used to crash behind the
+# "stop the pattern?" pop-up). Needs a window (cocoa on the Mac; on Linux any SDL video driver that can open one).
 #
 #   scripts/keys_scenario.sh [--build DIR] [--out DIR] [--shots]
 #     --build  build directory with polypi (default build/host/bin)
@@ -124,6 +126,14 @@ check "Panic sent" 'grep -q "panic: all notes off" "$D/live.log"'
 run_ini "$D/polypi.ini" "$ROOT/tests/keys/menu-midi-restart.keys" "$D/restart" "$D/restart.log" --sd "$OUT/sd" --window 1920x1080
 check "restart: 2 known devices from polypi.ini" 'grep -q "2 known MIDI device" "$D/restart.log"'
 check "MIDI page after the restart = page after the changes" 'cmp -s "$D/live/midi-after.png" "$D/restart/midi-after.png"'
+
+echo "== Sample Editor opened for the first time while the pattern plays"
+S="$OUT/sample-edit"
+mkdir -p "$S"
+run "$ROOT/tests/keys/sample-edit-while-playing.keys" "$S" "$S/run.log" --window 1920x1080
+check "no crash behind the \"stop the pattern?\" pop-up" 'grep -q "sample editor ok" "$S/run.log"'
+check "Cancel and Yes leave the pop-up" '! cmp -s "$S/se-popup.png" "$S/se-cancel.png" && ! cmp -s "$S/se-popup.png" "$S/se-open.png"'
+check "Yes stops the sequencer" 'grep -q "sequencer stop" "$S/run.log"'
 
 if [ "$SHOTS" = 1 ]; then
   echo "== MIDI page screenshots"

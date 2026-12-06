@@ -1,0 +1,22 @@
+# The Sample Editor opened for the first time while the sequencer plays: the firmware asks "This
+# action will stop the pattern" before the editor has picked its effect. The editor's update() ran
+# every loop with no effect yet and crashed (SIGSEGV); now it waits for the answer. Both answers:
+# Cancel goes back to the pattern, Yes stops the sequencer and opens the editor.
+wait 3000
+tap F2                      # Pattern
+wait 500
+tap SPACE                   # play
+wait 1000
+tap F8                      # Sample Edit: the "stop the pattern?" pop-up
+wait 1500
+shot ${OUT}/se-popup.png
+tap 7                       # Cancel: back to the pattern, still playing
+wait 1000
+shot ${OUT}/se-cancel.png
+tap F8                      # the pop-up again
+wait 1000
+tap 8                       # Yes: stop and open the editor
+wait 1500
+shot ${OUT}/se-open.png
+log sample editor ok
+quit

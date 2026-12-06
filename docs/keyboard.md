@@ -187,7 +187,8 @@ master changed), `midi-channel-pick.png` (choosing the devices of channel 2), `m
 ```bash
 scripts/keys_scenario.sh            # new project → notes from the pads → encoder → Save As → New → Open; grid autohide;
                                     # F12 menu: SD folder on the fly + restart, screen/pads on the fly + restart;
-                                    # the MIDI page with two virtual devices: routes in [midi] and after a restart
+                                    # the MIDI page with two virtual devices: routes in [midi] and after a restart;
+                                    # F8 (Sample Edit) for the first time while playing: the pop-up, Cancel, Yes
 scripts/keys_scenario.sh --shots    # + screenshots of the overlay and the menu pages into docs/screenshots
 ```
 
