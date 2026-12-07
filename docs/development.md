@@ -184,7 +184,15 @@ update that keeps the card and `polypi.ini`, `--run`, `--uninstall`, `uninstall.
 of a foreign folder, and the installation as root. With the i686 `.run` it first sees the clear message about the
 missing 32-bit libraries, installs them (multiarch: libc, ALSA, X11, Wayland, Mesa, PipeWire, PulseAudio), and runs the
 i686 build's unit tests, `--display null`, a demo rendered to WAV, `keys_scenario.sh` and the sound under X11, a Wayland
-window and `uninstall.sh`.
+window and `uninstall.sh`. The sound checks play the stock card's first demo, copied from `$POLYPI_STOCK_SD` (default
+`build/stock-sd`, "The stock card" below; a worktree can point at the main checkout's).
+- Emulated, the VM is slow where it hurts timing: Mesa's llvmpipe presents a 1920×1080 frame in ~0.6 s, so the main loop
+  turns ~4 times a second (the screen emulator itself takes 3 ms a frame, the sound runs without underruns). The
+  `keys_scenario.sh` checks that take a frame a fixed time after a restart or a timer (the grid's autohide, a new card
+  set up on the fly, the pictures after a restart, "Yes stops the sequencer", the MIDI page after a restart) fail there
+  for that reason alone — the same six on x86_64 and i686, the other 25 pass. Judge them on the Mac or the arm64 VM.
+  The demo for the sound checks gets its waits and taps stretched there (the firmware's start animation counts frames:
+  a key pressed during it is lost), and then plays: PipeWire's monitor RMS ~3200 under labwc and openbox.
 
 ## The stock card
 Polyend's demo projects are not part of `tracker-ce` and are not stored in git. Unpack the card archive

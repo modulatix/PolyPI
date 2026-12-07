@@ -260,7 +260,13 @@ sync_src() {
     polypi-vm:polypi-src/stage/
   ssh_vm 'cd ~/polypi-src && rm -rf scripts tests/keys external/tracker-ce/sd-card stage/demo.keys &&
           mv stage/scripts . && mv stage/keys tests/ && mv stage/sd-card external/tracker-ce/ && rmdir stage'
-  sed 's/^wait 60000/wait 15000/' "$ROOT/tests/keys/pi-demo-play.keys" > "$out/demo.keys"
+  # 15 s of playing instead of 60. In the emulated amd64 VM the screen runs at a few frames a second (llvmpipe), so the
+  # waits and the taps are stretched (SLOW), the first wait most: the firmware's start animation counts frames, and
+  # a key pressed during it is lost (then the demo never opens).
+  { [ "$SLOW" -gt 1 ] && echo "taptime $((75 * SLOW)) $((75 * SLOW))"
+    awk -v k="$SLOW" '$1 == "wait" { $2 = ($2 == 60000 ? 15000 : $2) * k * (first++ ? 1 : k) } { print }' \
+      "$ROOT/tests/keys/pi-demo-play.keys"
+  } > "$out/demo.keys"
   RSYNC_RSH="ssh -F $VM/ssh_config" rsync -a "$out/demo.keys" polypi-vm:polypi-src/demo.keys
 }
 
@@ -271,13 +277,14 @@ session_env() {
   echo "$env"
 }
 
-# demo_rms <polypi> <session> <dir>: a demo played for 15 s while the sound server's monitor is recorded; prints the
-# recording's RMS and, on a second line, the SDL audio driver from the log.
+# demo_rms <polypi> <session> <dir>: a demo played for 15 s while the sound server's monitor is recorded (the whole
+# run: in the slow amd64 VM the start takes long); prints the recording's RMS and, on a second line, the SDL audio
+# driver from the log. The demo is the card's first project: the stock card's, not in git (see "The stock card").
 demo_rms() {
   local bin="$1" s="$2" dir="$3"
   ssh_vm "$(session_env "$s") rm -rf $dir; mkdir -p $dir
-    (sleep $((18 * SLOW)); timeout 8 parecord --device=@DEFAULT_MONITOR@ --file-format=wav $dir/monitor.wav) &
-    $bin --keys-script ~/polypi-src/demo.keys --script-out $dir > $dir/log.txt 2>&1; wait
+    parecord --device=@DEFAULT_MONITOR@ --file-format=wav $dir/monitor.wav & rec=\$!
+    $bin --keys-script ~/polypi-src/demo.keys --script-out $dir > $dir/log.txt 2>&1; kill \$rec; wait
     python3 -c 'import wave, array, math, sys
 w = wave.open(sys.argv[1]); d = array.array(chr(104), w.readframes(w.getnframes()))
 print(round(math.sqrt(sum(x * x for x in d) / max(1, len(d)))))' $dir/monitor.wav
@@ -330,6 +337,10 @@ cmd_check_run() {
     if ssh_vm "$2" >> "$out/remote.log" 2>&1; then echo "ok   $1"; else echo "fail $1"; fails=$((fails + 1)); fi
   }
   sync_src "$out"
+  # The sound checks play the stock card's first demo (build/stock-sd, not in git: "The stock card" in development.md).
+  local stock="${POLYPI_STOCK_SD:-$ROOT/build/stock-sd}" demo=""
+  [ -d "$stock/Projects" ] && demo="$(cd "$stock/Projects" && ls | head -n 1)"
+  [ -n "$demo" ] || echo "(no stock card in $stock: the sound checks will hear silence; set POLYPI_STOCK_SD)"
   ssh_vm 'rm -rf ~/runs && mkdir ~/runs'
   RSYNC_RSH="ssh -F $VM/ssh_config" rsync -a "$run64" ${run32:+"$run32"} polypi-vm:runs/
   local r64 r32
@@ -367,6 +378,7 @@ cmd_check_run() {
     else echo "ok   Caps Lock turns the pads layer on ($out/$s-pads.png)"; fi
     check "a new card ~/PolyPI is filled" "test -f ~/PolyPI/System/version.txt"
     ssh_vm 'pkill -x polypi; sleep 1' || true
+    [ -n "$demo" ] && RSYNC_RSH="ssh -F $VM/ssh_config" rsync -a "$stock/Projects/$demo" polypi-vm:PolyPI/Projects/
     check "scripts/keys_scenario.sh" "$env cd ~/polypi-src && scripts/keys_scenario.sh --build $D --out ~/keys-$s > ~/keys-$s.log 2>&1 || { tail -15 ~/keys-$s.log; false; }"
     local res rms server; res="$(demo_rms "$D/polypi" "$s" "~/demo-$s")"
     rms="$(sed -n 1p <<< "$res")"; server="$(sed -n 2p <<< "$res")"
@@ -405,7 +417,7 @@ cmd_check_run() {
       sudo dpkg --add-architecture i386; sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $(echo $L32) > /dev/null"
     check "--check" "sh $r32 --check"
     check "installs into ~/polypi32 (--no-menu)" "sh $r32 --install-dir ~/polypi32 --no-menu > /dev/null && test -x ~/polypi32/polypi && ! test -e ~/.local/bin/polypi"
-    check "the program is 32-bit x86" "file -L ~/polypi32/polypi ~/polypi32/libSDL3.so.0 | grep -c 'ELF 32-bit LSB.*Intel 80386' | grep -qx 2"
+    check "the program is 32-bit x86" "file -L ~/polypi32/polypi ~/polypi32/libSDL3.so.0 | grep -Ec 'ELF 32-bit LSB.*Intel (80386|i386)' | grep -qx 2"
     # The unit tests of the i686 build (ctest's programs; ft81x_tests reads one picture from the source tree's path)
     RSYNC_RSH="ssh -F $VM/ssh_config" rsync -a "$ROOT/build/linux-i686/bin/"{polypi_platform_tests,polypi_input_tests,polypi_fs_tests,polypi_midi_test,ft81x_tests} \
       polypi-vm:polypi32-tests/
@@ -417,10 +429,14 @@ cmd_check_run() {
     done
     check "--display null: a new card is filled, the firmware runs" \
       "~/polypi32/polypi --display null --audio null --midi none --seconds 3 --sd ~/card32 && test -f ~/card32/System/version.txt"
-    check "a demo rendered to WAV (--audio wav)" \
-      "~/polypi32/polypi --display ft81x --audio wav --audio-file ~/card32/demo.wav --keys-script ~/polypi-src/demo.keys --script-out ~/card32 >/dev/null 2>&1;
-       test \"\$(stat -c %s ~/card32/demo.wav)\" -gt 1000000"
     cmd_session x11 >/dev/null
+    # The demo through the 32-bit audio engine into a WAV at the card's pace (no sound server involved)
+    check "x11: a demo rendered to WAV (--audio wav) is not silent" \
+      "$(session_env x11) rm -rf ~/wav-i686; mkdir ~/wav-i686; ~/polypi32/polypi --audio wav --audio-file ~/wav-i686/demo.wav \
+       --keys-script ~/polypi-src/demo.keys --script-out ~/wav-i686 > ~/wav-i686/log.txt 2>&1;
+       python3 -c 'import wave, array, math, sys
+w = wave.open(sys.argv[1]); d = array.array(chr(104), w.readframes(w.getnframes()))
+sys.exit(math.sqrt(sum(x * x for x in d) / max(1, len(d))) < 100)' ~/wav-i686/demo.wav"
     check "x11: scripts/keys_scenario.sh with the 32-bit build" \
       "$(session_env x11) cd ~/polypi-src && scripts/keys_scenario.sh --build ~/polypi32 --out ~/keys-i686 > ~/keys-i686.log 2>&1 || { tail -15 ~/keys-i686.log; false; }"
     local res rms; res="$(demo_rms '~/polypi32/polypi' x11 '~/demo-i686')"; rms="$(sed -n 1p <<< "$res")"

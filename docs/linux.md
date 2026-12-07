@@ -17,9 +17,10 @@ a short shell script with the program attached — that installs for the current
   Everything else — the windowing (Wayland, X11, libdecor), OpenGL / OpenGL ES, PipeWire, PulseAudio, udev, D-Bus — is
   loaded at run time when the system has it, so the same file runs on a desktop and on a minimal console system. SDL 3.4
   is built in (its own `libSDL3.so.0`); the C++ library is linked into the program.
-- Checked: x86_64 on Debian 13 amd64 (in a QEMU VM: labwc on Wayland and openbox on X11, PipeWire, an Intel HDA sound
-  card), and by CI on Ubuntu 24.04; i686 on the 32-bit libraries of that Debian 13 (multiarch) and on Ubuntu 24.04's
-  (CI). Not checked on real hardware, GNOME, KDE, NVIDIA's driver or a 32-bit kernel yet.
+- Checked: x86_64 on Debian 13 amd64 in an emulated QEMU PC (labwc on Wayland and openbox on X11, PipeWire, an Intel
+  HDA sound card: `development.md` → "The amd64 VM"); i686 on the 32-bit libraries of that Debian 13 (multiarch). CI
+  starts both on Ubuntu 24.04 (the `linux` job). Not checked on real hardware, GNOME, KDE, NVIDIA's driver, Fedora /
+  Arch, or a 32-bit kernel yet.
 
 ## Installing
 ```sh
