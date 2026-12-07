@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# A Debian 13 arm64 virtual machine with a desktop (Wayland and X11) on this Mac, for checking PolyPI's
-# desktop mode without a Raspberry Pi: QEMU with hvf acceleration and virtio-gpu, no window of its own.
+# A Debian 13 virtual machine with a desktop (Wayland and X11) on this Mac, for checking PolyPI's desktop mode
+# without a Raspberry Pi (arm64: QEMU with hvf acceleration) and the Linux PC build (amd64: emulated by QEMU's
+# TCG, several times slower), with virtio-gpu and no window of its own.
 #
-#   scripts/desktop_vm.sh <command> [args]
+#   scripts/desktop_vm.sh [--arch arm64|amd64] <command> [args]
+#     --arch             arm64 (default; build/vm, SSH port 2222) or amd64 (build/vm-amd64, SSH port 2223, an
+#                        Intel HDA sound card as a PC has); also $POLYPI_VM_ARCH
 #     create             download the Debian cloud image (once), make the VM's disk and a cloud-init seed:
 #                        user pi with this script's SSH key, lightdm, labwc (Wayland), openbox (X11), PipeWire
 #     start [--audio wav|coreaudio|none] [--vnc]
@@ -16,26 +19,36 @@
 #     session wayland|x11  log the desktop in again with that session (labwc or openbox)
 #     shot FILE.png      a frame of the VM's screen (QEMU monitor screendump)
 #     key KEY...         press keys on the VM's USB keyboard (QEMU sendkey names: caps_lock, a, ctrl-q, ...)
-#     deploy [args]      scripts/deploy_pi.sh to the VM (--arch arm64; extra args pass through)
+#     deploy [args]      scripts/deploy_pi.sh to the VM (--arch arm64; extra args pass through; arm64 only)
 #     run [args]         (re)start ~/polypi/polypi in the running desktop session (log: journalctl -t polypi)
 #     check              after deploy --desktop: in a Wayland and an X11 session each - the window (driver from the
 #                        log, a frame in build/vm/check), Caps Lock on the VM's keyboard turning the pads layer on,
 #                        scripts/keys_scenario.sh, and the sound reaching PipeWire (a demo, its monitor recorded)
+#     check-run X86_64.RUN [I686.RUN]
+#                        amd64: the Linux PC installers (scripts/make_linux_run.sh) - install, the menu entry
+#                        started in a Wayland and an X11 session (frame, Caps Lock, keys_scenario.sh, sound), an
+#                        update that keeps the card and settings, --run, --uninstall, a system-wide install as
+#                        root; with the i686 .run also the 32-bit build on the VM's i386 libraries (multiarch)
 #     destroy            delete the VM's disk (the downloaded image stays)
 #
-# Everything lives in build/vm (git-ignored): the image, disk.qcow2, the SSH key, monitor.sock, ssh_config.
-# SSH: 127.0.0.1:2222 (ssh -F build/vm/ssh_config polypi-vm). The console password of pi is "polypi".
+# Everything lives in build/vm or build/vm-amd64 (git-ignored): the image, disk.qcow2, the SSH key, monitor.sock,
+# ssh_config. SSH: ssh -F build/vm/ssh_config polypi-vm. The console password of pi is "polypi".
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VM="${POLYPI_VM_DIR:-$ROOT/build/vm}"
-IMAGE_NAME=debian-13-generic-arm64.qcow2
+VM_ARCH="${POLYPI_VM_ARCH:-arm64}"
+if [ "${1:-}" = --arch ]; then VM_ARCH="${2:-}"; shift 2; fi
+case "$VM_ARCH" in
+  arm64) VM="${POLYPI_VM_DIR:-$ROOT/build/vm}"; SSH_PORT="${POLYPI_VM_SSH_PORT:-2222}"; SLOW=1 ;;
+  amd64) VM="${POLYPI_VM_DIR:-$ROOT/build/vm-amd64}"; SSH_PORT="${POLYPI_VM_SSH_PORT:-2223}"; SLOW=4 ;; # TCG
+  *) echo "desktop_vm: --arch arm64|amd64" >&2; exit 2 ;;
+esac
+IMAGE_NAME="debian-13-generic-$VM_ARCH.qcow2"
 IMAGE_URL="https://cloud.debian.org/images/cloud/trixie/latest/$IMAGE_NAME"
-SSH_PORT="${POLYPI_VM_SSH_PORT:-2222}"
 DISK_SIZE=16G
 QEMU_SHARE="$(brew --prefix qemu 2>/dev/null || echo /opt/homebrew)/share/qemu"
 PKGS="lightdm labwc openbox xserver-xorg-core xserver-xorg-input-libinput xterm foot dbus-user-session \
 pipewire pipewire-pulse pipewire-alsa wireplumber pulseaudio-utils alsa-utils libgl1-mesa-dri libegl1 \
-libgles2 libgbm1 libdecor-0-0 libdecor-0-plugin-1-gtk rsync dex python3-xdg"
+libgles2 libgbm1 libdecor-0-0 libdecor-0-plugin-1-gtk rsync dex python3-xdg desktop-file-utils"
 
 die() { echo "desktop_vm: $*" >&2; exit 1; }
 ssh_vm() { ssh -F "$VM/ssh_config" polypi-vm "$@"; }
@@ -61,6 +74,7 @@ print("\n".join(lines))
 
 cmd_create() {
   command -v qemu-system-aarch64 >/dev/null || die "brew install qemu"
+  command -v hdiutil >/dev/null || die "the cloud-init seed is made with hdiutil (macOS)"
   mkdir -p "$VM"
   if [ ! -f "$VM/$IMAGE_NAME" ]; then
     echo "== download $IMAGE_URL"
@@ -124,7 +138,7 @@ EOF
   } > "$seed/user-data"
   rm -f "$VM/seed.iso"
   hdiutil makehybrid -quiet -iso -joliet -default-volume-name cidata -o "$VM/seed.iso" "$seed"
-  echo "created $VM/disk.qcow2; next: scripts/desktop_vm.sh start && scripts/desktop_vm.sh wait"
+  echo "created $VM/disk.qcow2; next: scripts/desktop_vm.sh --arch $VM_ARCH start && scripts/desktop_vm.sh --arch $VM_ARCH wait"
 }
 
 cmd_start() {
@@ -150,13 +164,20 @@ cmd_start() {
   local seed=()
   [ -f "$VM/seed.iso" ] && seed=(-drive "file=$VM/seed.iso,format=raw,if=virtio,readonly=on")
   rm -f "$VM/monitor.sock"
-  qemu-system-aarch64 -name polypi-vm -machine virt -accel hvf -cpu host -smp 4 -m 4096 \
-    -bios "$QEMU_SHARE/edk2-aarch64-code.fd" \
+  local machine
+  if [ "$VM_ARCH" = arm64 ]; then
+    machine=(qemu-system-aarch64 -name polypi-vm -machine virt -accel hvf -cpu host
+             -bios "$QEMU_SHARE/edk2-aarch64-code.fd" -device virtio-gpu-pci,xres=1920,yres=1080
+             -device virtio-sound-pci,audiodev=snd0)
+  else
+    # A PC emulated instruction by instruction (no x86 virtualization on Apple Silicon): -cpu max has SSE4/AVX2.
+    machine=(qemu-system-x86_64 -name polypi-vm-amd64 -machine q35 -accel tcg,thread=multi,tb-size=1024 -cpu max
+             -device virtio-vga,xres=1920,yres=1080 -device intel-hda -device hda-duplex,audiodev=snd0)
+  fi
+  "${machine[@]}" -smp 4 -m 4096 \
     -drive "file=$VM/disk.qcow2,format=qcow2,if=virtio,discard=unmap" "${seed[@]}" \
     -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22" \
-    -device virtio-gpu-pci,xres=1920,yres=1080 \
-    -device qemu-xhci -device usb-kbd -device usb-tablet \
-    -audiodev "$audiodev" -device virtio-sound-pci,audiodev=snd0 \
+    -device qemu-xhci -device usb-kbd -device usb-tablet -audiodev "$audiodev" \
     "${display[@]}" -monitor "unix:$VM/monitor.sock,server,nowait" \
     -serial "file:$VM/serial.log" -pidfile "$VM/qemu.pid" -daemonize
   echo "started (pid $(cat "$VM/qemu.pid")); serial console: $VM/serial.log"
@@ -166,13 +187,13 @@ cmd_wait() {
   running || die "not running"
   local t=0
   until ssh_vm true 2>/dev/null; do
-    t=$((t + 5)); [ $t -gt 1200 ] && die "no SSH after 20 min (see $VM/serial.log)"
+    t=$((t + 5)); [ $t -gt $((1200 * SLOW)) ] && die "no SSH after $((20 * SLOW)) min (see $VM/serial.log)"
     sleep 5
   done
   # The first boot installs the desktop and reboots: wait until cloud-init is done and lightdm runs.
   until ssh_vm 'cloud-init status 2>/dev/null | grep -q "status: done" && systemctl is-active -q lightdm &&
                 ls /run/user/$(id -u)/wayland-* /tmp/.X11-unix/X0 >/dev/null 2>&1' 2>/dev/null; do
-    t=$((t + 5)); [ $t -gt 1800 ] && die "the desktop did not come up (ssh in and check cloud-init / lightdm)"
+    t=$((t + 5)); [ $t -gt $((1800 * SLOW)) ] && die "the desktop did not come up (ssh in and check cloud-init / lightdm)"
     sleep 5
   done
   sleep 3
@@ -203,12 +224,12 @@ cmd_session() {
   local t=0
   if [ "$s" = labwc ]; then
     until ssh_vm 'pgrep -u pi -x labwc >/dev/null && ls /run/user/$(id -u)/wayland-0 >/dev/null 2>&1'; do
-      t=$((t + 1)); [ $t -gt 60 ] && die "labwc did not start"; sleep 1; done
+      t=$((t + 1)); [ $t -gt $((60 * SLOW)) ] && die "labwc did not start"; sleep 1; done
   else
     until ssh_vm 'pgrep -u pi -x openbox >/dev/null'; do
-      t=$((t + 1)); [ $t -gt 60 ] && die "openbox did not start"; sleep 1; done
+      t=$((t + 1)); [ $t -gt $((60 * SLOW)) ] && die "openbox did not start"; sleep 1; done
   fi
-  sleep 3
+  sleep $((3 * SLOW))
   echo "session $1 ($s)"
 }
 
@@ -230,23 +251,48 @@ cmd_run() {
   ssh_vm "polypi/pi/desktop_start.sh $*"
 }
 
-cmd_check() {
-  local out="$VM/check" fails=0
-  rm -rf "$out" && mkdir -p "$out"
-  # keys_scenario.sh needs its scripts, the keys scripts and the firmware's card files.
+# keys_scenario.sh needs its scripts, the keys scripts and the firmware's card files (~/polypi-src in the VM);
+# the sound checks play a demo for 15 s (~/polypi-src/demo.keys).
+sync_src() {
+  local out="$1"
   ssh_vm 'mkdir -p ~/polypi-src/external/tracker-ce ~/polypi-src/tests'
   RSYNC_RSH="ssh -F $VM/ssh_config" rsync -a --delete "$ROOT/scripts" "$ROOT/tests/keys" "$ROOT/external/tracker-ce/sd-card" \
     polypi-vm:polypi-src/stage/
-  ssh_vm 'cd ~/polypi-src && rm -rf scripts tests/keys external/tracker-ce/sd-card &&
+  ssh_vm 'cd ~/polypi-src && rm -rf scripts tests/keys external/tracker-ce/sd-card stage/demo.keys &&
           mv stage/scripts . && mv stage/keys tests/ && mv stage/sd-card external/tracker-ce/ && rmdir stage'
   sed 's/^wait 60000/wait 15000/' "$ROOT/tests/keys/pi-demo-play.keys" > "$out/demo.keys"
   RSYNC_RSH="ssh -F $VM/ssh_config" rsync -a "$out/demo.keys" polypi-vm:polypi-src/demo.keys
+}
+
+# session_env wayland|x11: what a command over SSH needs to reach the desktop session.
+session_env() {
+  local env='export XDG_RUNTIME_DIR=/run/user/$(id -u); '
+  [ "$1" = wayland ] && env+='export WAYLAND_DISPLAY=wayland-0;' || env+='export DISPLAY=:0;'
+  echo "$env"
+}
+
+# demo_rms <polypi> <session> <dir>: a demo played for 15 s while the sound server's monitor is recorded; prints the
+# recording's RMS and, on a second line, the SDL audio driver from the log.
+demo_rms() {
+  local bin="$1" s="$2" dir="$3"
+  ssh_vm "$(session_env "$s") rm -rf $dir; mkdir -p $dir
+    (sleep $((18 * SLOW)); timeout 8 parecord --device=@DEFAULT_MONITOR@ --file-format=wav $dir/monitor.wav) &
+    $bin --keys-script ~/polypi-src/demo.keys --script-out $dir > $dir/log.txt 2>&1; wait
+    python3 -c 'import wave, array, math, sys
+w = wave.open(sys.argv[1]); d = array.array(chr(104), w.readframes(w.getnframes()))
+print(round(math.sqrt(sum(x * x for x in d) / max(1, len(d)))))' $dir/monitor.wav
+    sed -n 's/.*output: SDL \([a-z]*\),.*/\1/p' $dir/log.txt | head -n 1"
+}
+
+cmd_check() {
+  local out="$VM/check" fails=0
+  rm -rf "$out" && mkdir -p "$out"
+  sync_src "$out"
   local ok
   for s in wayland x11; do
     echo "== $s"
     cmd_session "$s" >/dev/null
-    local env='export XDG_RUNTIME_DIR=/run/user/$(id -u); '
-    [ "$s" = wayland ] && env+='export WAYLAND_DISPLAY=wayland-0;' || env+='export DISPLAY=:0;'
+    local env; env="$(session_env "$s")"
     cmd_run >/dev/null
     sleep 6
     local driver; driver="$(ssh_vm 'journalctl -t polypi -q --no-pager _PID=$(pgrep -nx polypi) | sed -n "s/.* video *\([a-z0-9]*\), renderer.*/\1/p"')"
@@ -262,18 +308,129 @@ cmd_check() {
     else
       fails=$((fails + 1)); ssh_vm "tail -15 ~/keys-$s.log"; echo "fail scripts/keys_scenario.sh"
     fi
-    local rms; rms="$(ssh_vm "$env rm -rf ~/demo-$s; mkdir ~/demo-$s
-      (sleep 18; timeout 8 parecord --device=@DEFAULT_MONITOR@ --file-format=wav ~/demo-$s/monitor.wav) &
-      ~/polypi/polypi --keys-script ~/polypi-src/demo.keys --script-out ~/demo-$s > ~/demo-$s/log.txt 2>&1; wait
-      python3 -c 'import wave, array, math, sys
-w = wave.open(sys.argv[1]); d = array.array(chr(104), w.readframes(w.getnframes()))
-print(round(math.sqrt(sum(x * x for x in d) / max(1, len(d)))))' ~/demo-$s/monitor.wav")"
-    local server; server="$(ssh_vm "sed -n 's/.*output: SDL \([a-z]*\),.*/\1/p' ~/demo-$s/log.txt")"
+    local res rms server; res="$(demo_rms '~/polypi/polypi' "$s" "~/demo-$s")"
+    rms="$(sed -n 1p <<< "$res")"; server="$(sed -n 2p <<< "$res")"
     ok=fail; [ "${rms:-0}" -gt 100 ] && ok=ok; [ $ok = ok ] || fails=$((fails + 1))
     echo "$ok   sound through SDL $server reaches PipeWire (monitor RMS ${rms:-?})"
   done
   cmd_session wayland >/dev/null
   [ $fails = 0 ] && echo PASS || { echo "FAIL ($fails)"; return 1; }
+}
+
+# check-run X86_64.RUN [I686.RUN]: the Linux PC installers in the amd64 VM (see the header). Starts from no
+# installation: the VM user's PolyPI files (~/.local/share/polypi, ~/PolyPI, ~/.config/polypi...) are deleted first.
+cmd_check_run() {
+  [ "$VM_ARCH" = amd64 ] || die "check-run is for the amd64 VM: scripts/desktop_vm.sh --arch amd64 check-run ..."
+  local run64="${1:-}" run32="${2:-}"
+  [ -f "$run64" ] || die "check-run PolyPI-<version>-x86_64.run [PolyPI-<version>-i686.run]"
+  [ -z "$run32" ] || [ -f "$run32" ] || die "no $run32"
+  local out="$VM/check-run" fails=0
+  rm -rf "$out" && mkdir -p "$out"
+  check() { # check <description> <remote shell command>
+    if ssh_vm "$2" >> "$out/remote.log" 2>&1; then echo "ok   $1"; else echo "fail $1"; fails=$((fails + 1)); fi
+  }
+  sync_src "$out"
+  ssh_vm 'rm -rf ~/runs && mkdir ~/runs'
+  RSYNC_RSH="ssh -F $VM/ssh_config" rsync -a "$run64" ${run32:+"$run32"} polypi-vm:runs/
+  local r64 r32
+  r64="~/runs/$(basename "$run64")"; r32="~/runs/$(basename "${run32:-none}")"
+  local D='~/.local/share/polypi' APPS='~/.local/share/applications/polypi.desktop'
+  ssh_vm "pkill -x polypi; rm -rf $D ~/.local/bin/polypi $APPS ~/PolyPI ~/.config/polypi ~/.polypi ~/.cache/polypi-run.* \
+          ~/polypi32 ~/card32 ~/runcard; sudo rm -rf /opt/polypi /usr/local/bin/polypi /usr/local/share/applications/polypi.desktop" || true
+
+  echo "== x86_64: install ($(basename "$run64"))"
+  check "--check: file, system and libraries" "sh $r64 --check"
+  check "a damaged copy is refused" "head -c -1000 $r64 > ~/runs/broken.run && ! sh ~/runs/broken.run --check 2>&1 | tee /dev/stderr | grep -q 'checksum correct'"
+  check "installs for the user" "sh $r64 > ~/runs/install.log 2>&1 && grep -q installed ~/runs/install.log"
+  check "the program, its SDL and the card files in $D" "test -x $D/polypi && test -f $D/libSDL3.so.0 && test -d $D/sd-card/System"
+  check "~/.local/bin/polypi starts it" "test \"\$(readlink ~/.local/bin/polypi)\" = $D/polypi && ~/.local/bin/polypi --help >/dev/null"
+  check "the menu entry is valid" "desktop-file-validate $APPS && grep -q '^Exec=\"/home/pi/.local/share/polypi/polypi\"' $APPS"
+  if [ -n "$run32" ] && ! ssh_vm 'test -e /lib/ld-linux.so.2'; then
+    check "the 32-bit build on a 64-bit system without i386 libraries: a clear message" \
+      "sh $r32 --check 2>&1 | grep -q 'no 32-bit x86 libraries'"
+  fi
+
+  local s
+  for s in wayland x11; do
+    echo "== x86_64: $s"
+    cmd_session "$s" >/dev/null
+    local env; env="$(session_env "$s")"
+    # Started as the application menu starts it: the .desktop entry through dex
+    ssh_vm "$env setsid -f dex $APPS > ~/menu-$s.log 2>&1 < /dev/null"
+    sleep $((8 * SLOW))
+    local driver; driver="$(ssh_vm "sed -n 's/.* video *\([a-z0-9]*\), renderer.*/\1/p' ~/menu-$s.log | head -n 1")"
+    cmd_shot "$out/$s-window.png" >/dev/null
+    cmd_key caps_lock; sleep $((2 * SLOW)); cmd_shot "$out/$s-pads.png" >/dev/null; cmd_key caps_lock
+    if [ "$driver" = "$s" ]; then echo "ok   the menu entry opens a $s window ($out/$s-window.png)"
+    else echo "fail the menu entry: video driver '${driver:-none}' ($out/$s-window.png, ~/menu-$s.log)"; fails=$((fails + 1)); fi
+    if cmp -s "$out/$s-window.png" "$out/$s-pads.png"; then echo "fail Caps Lock turns the pads layer on"; fails=$((fails + 1))
+    else echo "ok   Caps Lock turns the pads layer on ($out/$s-pads.png)"; fi
+    check "a new card ~/PolyPI is filled" "test -f ~/PolyPI/System/version.txt"
+    ssh_vm 'pkill -x polypi; sleep 1' || true
+    check "scripts/keys_scenario.sh" "$env cd ~/polypi-src && scripts/keys_scenario.sh --build $D --out ~/keys-$s > ~/keys-$s.log 2>&1 || { tail -15 ~/keys-$s.log; false; }"
+    local res rms server; res="$(demo_rms "$D/polypi" "$s" "~/demo-$s")"
+    rms="$(sed -n 1p <<< "$res")"; server="$(sed -n 2p <<< "$res")"
+    if [ "${rms:-0}" -gt 100 ]; then echo "ok   sound through SDL $server reaches the sound server (monitor RMS $rms)"
+    else echo "fail sound through SDL ${server:-?} (monitor RMS ${rms:-?})"; fails=$((fails + 1)); fi
+  done
+  cmd_session wayland >/dev/null
+
+  echo "== x86_64: update, run without installing, uninstall"
+  ssh_vm "echo mine > ~/PolyPI/mine.txt; $D/polypi --set video.fit=integer" >/dev/null
+  check "running it again updates the installation" "sh $r64 > ~/runs/update.log 2>&1 && grep -q updated ~/runs/update.log"
+  check "the card and the settings are kept" "test -f ~/PolyPI/mine.txt && grep -q '^fit = integer' ~/.config/polypi/polypi.ini"
+  check "--run starts it from a temporary folder and cleans up" \
+    "sh $r64 --run --display null --audio null --midi none --seconds 3 --sd ~/runcard && test -f ~/runcard/System/version.txt &&
+     ! ls -d ~/.cache/polypi-run.* 2>/dev/null"
+  check "--uninstall removes the program, the command and the menu entry" \
+    "sh $r64 --uninstall && ! test -e $D && ! test -e ~/.local/bin/polypi && ! test -e $APPS"
+  check "... and keeps the card and the settings" "test -f ~/PolyPI/mine.txt && test -f ~/.config/polypi/polypi.ini"
+  check "uninstall.sh of an installation (--install-dir) removes it" \
+    "sh $r64 --install-dir ~/pp > /dev/null && test -x ~/pp/polypi && test \"\$(readlink ~/.local/bin/polypi)\" = /home/pi/pp/polypi &&
+     sh ~/pp/uninstall.sh && ! test -e ~/pp && ! test -e ~/.local/bin/polypi"
+  check "refuses to install into a folder that is not PolyPI's" "! sh $r64 --install-dir ~/polypi-src 2>/dev/null && test -d ~/polypi-src/scripts"
+  check "as root: /opt/polypi, /usr/local/bin/polypi, a menu entry for everyone" \
+    "sudo sh $r64 > /dev/null && test -x /opt/polypi/polypi && test -L /usr/local/bin/polypi &&
+     desktop-file-validate /usr/local/share/applications/polypi.desktop"
+  check "... and removed again" "sudo sh /opt/polypi/uninstall.sh > /dev/null && ! test -e /opt/polypi && ! test -e /usr/local/bin/polypi &&
+     ! test -e /usr/local/share/applications/polypi.desktop"
+
+  if [ -n "$run32" ]; then
+    echo "== i686 ($(basename "$run32")) on the VM's 32-bit libraries"
+    local L32="libc6:i386 libgcc-s1:i386 libasound2t64:i386 libx11-6:i386 libxext6:i386 libxcursor1:i386 libxi6:i386
+      libxfixes3:i386 libxrandr2:i386 libxss1:i386 libxkbcommon0:i386 libwayland-client0:i386 libwayland-cursor0:i386
+      libwayland-egl1:i386 libdecor-0-0:i386 libegl1:i386 libgl1:i386 libgles2:i386 libgl1-mesa-dri:i386
+      libpipewire-0.3-0t64:i386 libpulse0:i386 libudev1:i386 libdbus-1-3:i386"
+    check "32-bit libraries installed (multiarch)" "dpkg --print-foreign-architectures | grep -q i386 ||
+      sudo dpkg --add-architecture i386; sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $(echo $L32) > /dev/null"
+    check "--check" "sh $r32 --check"
+    check "installs into ~/polypi32 (--no-menu)" "sh $r32 --install-dir ~/polypi32 --no-menu > /dev/null && test -x ~/polypi32/polypi && ! test -e ~/.local/bin/polypi"
+    check "the program is 32-bit x86" "file -L ~/polypi32/polypi ~/polypi32/libSDL3.so.0 | grep -c 'ELF 32-bit LSB.*Intel 80386' | grep -qx 2"
+    # The unit tests of the i686 build (ctest's programs; ft81x_tests reads one picture from the source tree's path)
+    RSYNC_RSH="ssh -F $VM/ssh_config" rsync -a "$ROOT/build/linux-i686/bin/"{polypi_platform_tests,polypi_input_tests,polypi_fs_tests,polypi_midi_test,ft81x_tests} \
+      polypi-vm:polypi32-tests/
+    ssh_vm "sudo mkdir -p '$ROOT/tests/ft81x/data' && sudo chown pi '$ROOT/tests/ft81x/data'"
+    RSYNC_RSH="ssh -F $VM/ssh_config" rsync -a "$ROOT/tests/ft81x/data/photo.jpg" "polypi-vm:$ROOT/tests/ft81x/data/"
+    local t
+    for t in polypi_platform_tests polypi_input_tests polypi_fs_tests "polypi_midi_test --unit" "ft81x_tests /tmp/ft81x-out"; do
+      check "unit tests: $t" "cd ~/polypi32-tests && ./$t > ~/polypi32-tests/${t%% *}.log 2>&1 || { tail -5 ~/polypi32-tests/${t%% *}.log; false; }"
+    done
+    check "--display null: a new card is filled, the firmware runs" \
+      "~/polypi32/polypi --display null --audio null --midi none --seconds 3 --sd ~/card32 && test -f ~/card32/System/version.txt"
+    check "a demo rendered to WAV (--audio wav)" \
+      "~/polypi32/polypi --display ft81x --audio wav --audio-file ~/card32/demo.wav --keys-script ~/polypi-src/demo.keys --script-out ~/card32 >/dev/null 2>&1;
+       test \"\$(stat -c %s ~/card32/demo.wav)\" -gt 1000000"
+    cmd_session x11 >/dev/null
+    check "x11: scripts/keys_scenario.sh with the 32-bit build" \
+      "$(session_env x11) cd ~/polypi-src && scripts/keys_scenario.sh --build ~/polypi32 --out ~/keys-i686 > ~/keys-i686.log 2>&1 || { tail -15 ~/keys-i686.log; false; }"
+    local res rms; res="$(demo_rms '~/polypi32/polypi' x11 '~/demo-i686')"; rms="$(sed -n 1p <<< "$res")"
+    if [ "${rms:-0}" -gt 100 ]; then echo "ok   x11: sound through SDL $(sed -n 2p <<< "$res") (monitor RMS $rms)"
+    else echo "fail x11: sound (monitor RMS ${rms:-?})"; fails=$((fails + 1)); fi
+    cmd_session wayland >/dev/null
+    check "wayland: a 32-bit window" "$(session_env wayland) ~/polypi32/polypi --seconds $((5 * SLOW)) --sd ~/card32 --audio null 2>&1 | grep -Eq ' video +wayland,'"
+    check "uninstall.sh" "sh ~/polypi32/uninstall.sh > /dev/null && ! test -e ~/polypi32"
+  fi
+  [ $fails = 0 ] && echo PASS || { echo "FAIL ($fails), remote output in $out/remote.log"; return 1; }
 }
 
 case "${1:-}" in
@@ -285,9 +442,10 @@ case "${1:-}" in
   session) shift; cmd_session "$@" ;;
   shot) shift; cmd_shot "$@" ;;
   key) shift; cmd_key "$@" ;;
-  deploy) shift; exec "$ROOT/scripts/deploy_pi.sh" --ssh-config "$VM/ssh_config" --host polypi-vm --arch arm64 "$@" ;;
+  deploy) shift; [ "$VM_ARCH" = arm64 ] || die "deploy is for the arm64 VM (a Pi build); amd64: check-run"; exec "$ROOT/scripts/deploy_pi.sh" --ssh-config "$VM/ssh_config" --host polypi-vm --arch arm64 "$@" ;;
   run) shift; cmd_run "$@" ;;
   check) shift; cmd_check ;;
+  check-run) shift; cmd_check_run "$@" ;;
   destroy) shift; running && die "stop it first"; rm -f "$VM/disk.qcow2" "$VM/seed.iso" "$VM/serial.log"; echo "disk deleted" ;;
-  *) sed -n '2,26p' "$0"; exit 2 ;;
+  *) sed -n '2,35p' "$0"; exit 2 ;;
 esac

@@ -1,5 +1,6 @@
-# Shared logic for Raspberry Pi cross toolchains (clang + lld + Debian bookworm sysroot), on macOS or Linux.
-# Expects RPI_TRIPLE, RPI_ARCH_FLAGS, RPI_SYSROOT_NAME, CMAKE_SYSTEM_PROCESSOR to be set.
+# Shared logic for the cross toolchains (clang + lld + Debian bookworm sysroot), on macOS or Linux: the
+# Raspberry Pi (rpi-armhf, rpi-arm64) and the Linux PC (linux-x86_64, linux-i686).
+# Expects RPI_TRIPLE, RPI_ARCH_FLAGS, RPI_SYSROOT_NAME, CMAKE_SYSTEM_PROCESSOR to be set; RPI_EXTRA_LINK_FLAGS is optional.
 set(CMAKE_SYSTEM_NAME Linux)
 
 set(RPI_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
@@ -50,7 +51,7 @@ set(CMAKE_SYSROOT "${RPI_SYSROOT}")
 
 set(CMAKE_C_FLAGS_INIT   "${RPI_ARCH_FLAGS}")
 set(CMAKE_CXX_FLAGS_INIT "${RPI_ARCH_FLAGS}")
-set(_ld "-fuse-ld=${RPI_LLD} --rtlib=libgcc --unwindlib=libgcc")
+set(_ld "-fuse-ld=${RPI_LLD} --rtlib=libgcc --unwindlib=libgcc ${RPI_EXTRA_LINK_FLAGS}")
 set(CMAKE_EXE_LINKER_FLAGS_INIT    "${_ld}")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "${_ld}")
 set(CMAKE_MODULE_LINKER_FLAGS_INIT "${_ld}")

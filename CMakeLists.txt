@@ -4,8 +4,9 @@
 #   cmake --preset host        && cmake --build --preset host         # macOS, window
 #   cmake --preset rpi-armhf   && cmake --build --preset rpi-armhf    # Pi, 32-bit OS
 #   cmake --preset rpi-arm64   && cmake --build --preset rpi-arm64    # Pi, 64-bit OS
+#   cmake --preset linux-x86_64 && cmake --build --preset linux-x86_64 # Linux PC (linux-i686: 32-bit)
 #
-# The Pi presets need the sysroot and the cross-built SDL3 in build/deps: scripts/build_sdl3.sh.
+# The Pi and PC presets need the sysroot and the cross-built SDL3 in build/deps: scripts/build_sdl3.sh.
 cmake_minimum_required(VERSION 3.20)
 project(polypi VERSION 0.1.2 LANGUAGES C CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # used by scripts/layout_audit.py
@@ -43,6 +44,13 @@ if(NOT POLYPI_GIT_ID)
 endif()
 
 find_package(Threads REQUIRED)
+
+# 32-bit Linux (armhf, i686): 64-bit file offsets and inode numbers. Without them stat()/readdir() fail with
+# EOVERFLOW on files over 2 GB and on file systems with 64-bit inode numbers (XFS, btrfs). time_t stays 32-bit:
+# _TIME_BITS=64 would change the ALSA library's ABI (struct timespec in its API).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+  add_compile_definitions(_FILE_OFFSET_BITS=64)
+endif()
 
 if(APPLE)
   # Keep Spotlight out of the build tree: indexing fresh builds loads the machine and upsets timing checks.

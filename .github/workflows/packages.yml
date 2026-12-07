@@ -1,4 +1,5 @@
-# Ready-made PolyPI packages: the Debian packages for Raspberry Pi OS (32- and 64-bit) and the macOS app.
+# Ready-made PolyPI packages: the Debian packages for Raspberry Pi OS (32- and 64-bit), the self-extracting
+# installers for a Linux PC (x86_64, i686) and the macOS app.
 # Every push and pull request uploads them as the run's artifacts; a tag v<version> (matching
 # project(polypi VERSION ...) in CMakeLists.txt) also publishes them as a GitHub release.
 # The same scripts build them locally: docs/development.md, "Packages".
@@ -67,6 +68,70 @@ jobs:
         with:
           name: polypi-deb-${{ matrix.arch }}
           path: build/packages/*.deb
+          if-no-files-found: error
+
+  linux:
+    name: linux (${{ matrix.arch }})
+    # A Linux PC: the same cross toolchain against a Debian bookworm sysroot (cmake/linux-*.cmake), packed as a
+    # self-extracting .run (scripts/make_linux_run.sh), then started on the runner itself: i686 on its 32-bit libraries.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            deb: amd64
+          - arch: i686
+            deb: i386
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Tools
+        run: |
+          if [ "${{ matrix.deb }}" = i386 ]; then sudo dpkg --add-architecture i386; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang lld llvm cmake ninja-build libexpat1-dev rsync \
+            libasound2t64:${{ matrix.deb }} libgcc-s1:${{ matrix.deb }}
+          clang --version | head -1
+
+      - name: Cache key of the sysroot and SDL3
+        id: deps
+        run: echo "sdl=$(git -C external/SDL rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the sysroot and SDL3
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/deps/sysroots/bookworm-${{ matrix.deb }}
+            build/deps/sdl3/${{ matrix.deb }}
+          key: deps-${{ runner.os }}-${{ matrix.deb }}-${{ steps.deps.outputs.sdl }}-${{ hashFiles('scripts/make_sysroot.py', 'scripts/build_sdl3.sh', 'cmake/rpi-common.cmake', 'cmake/linux-*.cmake') }}
+
+      - name: Sysroot and SDL3
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build_sdl3.sh ${{ matrix.deb }}
+
+      - name: Package
+        run: scripts/make_linux_run.sh ${{ matrix.arch }}
+
+      - name: Smoke test
+        run: |
+          run=$(echo build/packages/PolyPI-*-${{ matrix.arch }}.run)
+          sh "$run" --check
+          sh "$run" --run --display null --audio null --midi none --seconds 2 --sd "$RUNNER_TEMP/card"
+          test -f "$RUNNER_TEMP/card/System/version.txt"
+          sh "$run" --install-dir "$RUNNER_TEMP/polypi" --no-menu
+          "$RUNNER_TEMP/polypi/polypi" --help > /dev/null
+          sh "$RUNNER_TEMP/polypi/uninstall.sh"
+          test ! -e "$RUNNER_TEMP/polypi"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polypi-linux-${{ matrix.arch }}
+          path: build/packages/*.run
           if-no-files-found: error
 
   macos:
@@ -144,7 +209,7 @@ jobs:
   release:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [deb, macos]
+    needs: [deb, linux, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -168,6 +233,8 @@ jobs:
 
           - \`polypi_*_armhf.deb\`: Raspberry Pi OS 32-bit (Pi 2 and later), \`polypi_*_arm64.deb\`: 64-bit (Pi 3 and later).
             Install with \`sudo apt install ./polypi_*.deb\`, then \`sudo polypi-setup --help\`.
+          - \`PolyPI-*-x86_64.run\`: a Linux PC (64-bit; glibc 2.34+: Debian 12, Ubuntu 22.04, Fedora 35 and later),
+            \`PolyPI-*-i686.run\`: 32-bit x86. Install for your user with \`sh PolyPI-*-x86_64.run\` (\`--help\`: the options).
           - \`PolyPI-*-macos.dmg\` / \`.zip\`: the Mac app, macOS 13 or later, Apple Silicon and Intel.
             If it is not notarized, open it the first time with right-click > Open (macOS 15 and later: System Settings >
             Privacy & Security > Open Anyway).
@@ -175,4 +242,4 @@ jobs:
           Details: [README](https://github.com/$GH_REPO#install-from-packages).
           EOF
           gh release create "$TAG" --verify-tag --title "PolyPI ${TAG#v}" --notes-file notes.md \
-            --generate-notes -- *.deb *.zip *.dmg SHA256SUMS
+            --generate-notes -- *.deb *.run *.zip *.dmg SHA256SUMS

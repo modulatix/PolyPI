@@ -44,7 +44,10 @@ a platform in place of the hardware, and what chips did on the device is done in
   `strMtConfig` 252…) match the hardware, so projects move freely between the Pi, the Mac and a Tracker. Their only pointer
   (`strInstrument::sample.address`) is stored as `SamplePtr32` on 64 bits. Check:
   `python3 -I scripts/layout_audit.py --check strInstrumentFile,strProjectFile,…` (reference: armv7 + `-fshort-enums`,
-  the arm-none-eabi ABI).
+  the arm-none-eabi ABI; it compares host, armhf, arm64, x86_64 and i686, whichever are configured).
+- **32-bit x86 (i686)** aligns `long long` and `double` inside structures to 4 bytes (ARM: 8). None of the file
+  structures has such a field at an offset where it matters: they are identical to the reference there; only runtime
+  state differs (`InternalTickClock`, `ExportQueues`).
 
 ### Changing the Polyend sources
 In order of preference:

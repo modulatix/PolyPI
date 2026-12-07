@@ -3,7 +3,8 @@
 PolyPI runs the [Polyend Tracker CE](https://github.com/polyend/tracker-ce) firmware (Tracker+ feature set) on a
 Raspberry Pi 2 or newer as an ordinary Linux program: the screen goes to HDMI through KMSDRM (no desktop needed),
 sound goes through ALSA, and the whole tracker is played from a USB keyboard — no mouse. On Raspberry Pi OS with a
-desktop it runs as a window instead (Wayland or X11, sound through PipeWire).
+desktop it runs as a window instead (Wayland or X11, sound through PipeWire). It also runs on an ordinary Linux PC
+(x86_64 or 32-bit x86) and on a Mac.
 
 The Polyend sources are not modified: they are a git submodule, and the few changes PolyPI needs are patches applied
 at build time.
@@ -16,6 +17,8 @@ in the artifacts of the `packages` workflow under Actions):
 |---|---|
 | `polypi_<version>_armhf.deb` | Raspberry Pi OS 32-bit (Pi 2 and later), Debian 12 / 13 based |
 | `polypi_<version>_arm64.deb` | Raspberry Pi OS 64-bit (Pi 3 and later) |
+| `PolyPI-<version>-x86_64.run` | a Linux PC, 64-bit: Debian 12+, Ubuntu 22.04+, Fedora 35+ and other distributions with glibc 2.34+ |
+| `PolyPI-<version>-i686.run` | a Linux PC, 32-bit x86 with SSE2 (the same distributions) |
 | `PolyPI-<version>-macos.dmg` / `.zip` | the Mac app, macOS 13 or later, Apple Silicon and Intel |
 
 **On the Pi** (`dpkg --print-architecture` tells which one):
@@ -28,6 +31,16 @@ Installing switches nothing on. `sudo polypi-setup` chooses how PolyPI starts: `
 on Raspberry Pi OS with a desktop add `--console`), `--desktop` (a window started at login), or nothing;
 `--uninstall` (and removing the package) undoes it. A new card in `~/PolyPI` is filled with the firmware's system
 files at the first start. Details: [docs/raspberry-pi.md](docs/raspberry-pi.md#installing-the-package).
+
+**On a Linux PC** (no root needed; `--help` lists the options):
+```sh
+sh PolyPI-<version>-x86_64.run      # installs into ~/.local/share/polypi, the command polypi, "PolyPI" in the menu
+polypi                              # a window on the desktop (Wayland or X11); the whole screen on a text console
+sh PolyPI-<version>-x86_64.run --run          # or: try it without installing
+```
+Running a newer `.run` updates the installation; `sh ~/.local/share/polypi/uninstall.sh` removes it. The card
+(`~/PolyPI`) and the settings (`~/.config/polypi`) are never touched by either. Details, the 32-bit build, sound and
+MIDI: [docs/linux.md](docs/linux.md).
 
 **On the Mac**: open the `.dmg` and drag PolyPI to Applications. The app is not notarized (that needs a paid Apple
 developer account), so macOS refuses to open it the first time: right-click it → **Open** → **Open** (on macOS 15
@@ -107,7 +120,8 @@ and DAWs see a "PolyPI" MIDI port.
 cmake --preset host && cmake --build --preset host && ctest --preset host
 build/host/bin/polypi            # the tracker in a window; --help lists every option
 ```
-Presets: `host` (this Mac), `rpi-armhf` (Pi, 32-bit OS), `rpi-arm64` (Pi, 64-bit OS); programs land in
+Presets: `host` (this Mac), `rpi-armhf` (Pi, 32-bit OS), `rpi-arm64` (Pi, 64-bit OS), `linux-x86_64` and `linux-i686`
+(a Linux PC); programs land in
 `build/<preset>/bin`. Checks and conventions: [docs/development.md](docs/development.md).
 
 ## Repository layout
@@ -116,8 +130,8 @@ Presets: `host` (this Mac), `rpi-armhf` (Pi, 32-bit OS), `rpi-arm64` (Pi, 64-bit
 | `src/` | PolyPI's code by subsystem: `core/` (building the firmware), `platform/`, `storage/`, `audio/`, `midi/`, `input/`, `config/`, `native/` (synths and effects), `ft81x/` (screen chip emulation), `frontend/` (SDL3, settings menu), `app/` |
 | `tests/` | `unit/` (C++), `keys/` (keyboard scripts), `ft81x/` (render tests), `tools/` |
 | `patches/` | changes to the Polyend sources, applied at build time |
-| `packaging/` | what is installed on the Pi (setup script, systemd service, example `polypi.ini`), the Debian package's files (`deb/`) and the macOS app files (`Info.plist`, icon) |
-| `scripts/` | SDL3 and sysroot build, deploy to the Pi, packages (`make_deb.sh`, `make_macos_package.sh`), automated checks |
+| `packaging/` | what is installed on the Pi (setup script, systemd service, example `polypi.ini`), the Debian package's files (`deb/`), the Linux PC installer (`linux/`) and the macOS app files (`Info.plist`, icon) |
+| `scripts/` | SDL3 and sysroot build, deploy to the Pi, packages (`make_deb.sh`, `make_linux_run.sh`, `make_macos_package.sh`), automated checks |
 | `cmake/` | cross-compilation toolchains (clang + lld + sysroot, on macOS or Linux) |
 | `.github/workflows/` | CI: the packages for every commit, a release for a `v*` tag |
 | `docs/` | documentation ([index](docs/README.md)) |

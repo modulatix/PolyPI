@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Build a Debian bookworm sysroot for cross-compiling to Raspberry Pi.
+"""Build a Debian bookworm sysroot for cross-compiling to Raspberry Pi or a Linux PC.
 
-Usage: python3 -I scripts/make_sysroot.py <armhf|arm64> <out_dir>
+Usage: python3 -I scripts/make_sysroot.py <armhf|arm64|amd64|i386> <out_dir>
 
 armhf  -> 32-bit ARMv7 hard-float (Raspberry Pi 2, 3, 4, 5, Zero 2)
 arm64  -> 64-bit AArch64          (Raspberry Pi 3, 4, 5, Zero 2)
+amd64  -> 64-bit x86_64 PC        (cmake/linux-x86_64.cmake)
+i386   -> 32-bit x86 PC           (cmake/linux-i686.cmake)
 
 Downloads .deb packages from deb.debian.org, resolves dependencies of the
 seed packages below and unpacks them into <out_dir>. Absolute symlinks are
@@ -27,6 +29,12 @@ SEEDS = [
     "libxss-dev", "libxtst-dev",
     "libpulse-dev", "libpipewire-0.3-dev",
 ]
+# Per architecture: a PC's SDL also has the desktop OpenGL renderer (GLX on X11, EGL on Wayland/KMSDRM),
+# which needs the GL headers; a Pi uses OpenGL ES only.
+EXTRA_SEEDS = {
+    "amd64": ["libgl-dev"],
+    "i386": ["libgl-dev"],
+}
 # Bump when SEEDS change: scripts/build_sdl3.sh rebuilds a sysroot with an older version.
 SYSROOT_VERSION = 2
 # Runtime-only/tooling packages we never need inside a sysroot.
@@ -83,8 +91,8 @@ def deps_of(f):
     return out
 
 
-def resolve(pkgs, provides):
-    todo, chosen = list(SEEDS), set()
+def resolve(pkgs, provides, seeds):
+    todo, chosen = list(seeds), set()
     while todo:
         name = todo.pop()
         if name in SKIP or name in chosen:
@@ -154,7 +162,7 @@ def main():
     print(f"Fetching package index for {SUITE}/{arch} ...")
     idx = lzma.decompress(fetch(f"{MIRROR}/dists/{SUITE}/main/binary-{arch}/Packages.xz")).decode()
     pkgs, provides = parse_packages(idx)
-    chosen = resolve(pkgs, provides)
+    chosen = resolve(pkgs, provides, SEEDS + EXTRA_SEEDS.get(arch, []))
     print(f"{len(chosen)} packages")
     for name in chosen:
         fn = pkgs[name]["Filename"]

@@ -26,6 +26,18 @@
       "toolchainFile": "${sourceDir}/cmake/rpi-arm64.cmake"
     },
     {
+      "name": "linux-x86_64",
+      "inherits": "base",
+      "displayName": "Linux PC, 64-bit x86 (x86_64)",
+      "toolchainFile": "${sourceDir}/cmake/linux-x86_64.cmake"
+    },
+    {
+      "name": "linux-i686",
+      "inherits": "base",
+      "displayName": "Linux PC, 32-bit x86 (i686, SSE2)",
+      "toolchainFile": "${sourceDir}/cmake/linux-i686.cmake"
+    },
+    {
       "name": "macos-release",
       "inherits": "base",
       "displayName": "The macOS app to hand out: arm64 + x86_64, macOS 13+, SDL3 from build/deps (scripts/make_macos_package.sh)",
@@ -41,6 +53,8 @@
     { "name": "host", "configurePreset": "host" },
     { "name": "rpi-armhf", "configurePreset": "rpi-armhf" },
     { "name": "rpi-arm64", "configurePreset": "rpi-arm64" },
+    { "name": "linux-x86_64", "configurePreset": "linux-x86_64" },
+    { "name": "linux-i686", "configurePreset": "linux-i686" },
     { "name": "macos-release", "configurePreset": "macos-release", "targets": ["macos_app"] }
   ],
   "testPresets": [

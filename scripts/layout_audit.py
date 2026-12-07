@@ -4,9 +4,13 @@
 The hardware build is arm-none-eabi-gcc for Cortex-M (AAPCS, 32-bit pointers, *short enums*:
 arm-none-eabi defaults to -fshort-enums, Linux EABI does not). Its layouts are reproduced here with
 clang for armv7 Linux + -fshort-enums ("ref"), and compared with what the PolyPI builds produce
-(host, armhf, arm64) using `-Xclang -fdump-record-layouts`.
+(host, armhf, arm64, x86_64, i686) using `-Xclang -fdump-record-layouts`.
 
-Usage (after scripts/prepare_tracker.sh and configuring build/polypi-{host,armhf,arm64}):
+i686 matters most: its System V ABI aligns `long long` and `double` to 4 bytes inside structures (ARM: 8),
+so a structure with such a field can be laid out differently there.
+
+Usage (after configuring the presets: build/host, build/rpi-armhf, build/rpi-arm64, build/linux-x86_64,
+build/linux-i686; rpi-armhf is required, as it gives the reference, the others are compared when configured):
     python3 -I scripts/layout_audit.py [--all] [--show RECORD] [--check REC1,REC2,...]
 
 Prints every non-std record whose layout differs from the reference. By default only the
@@ -48,11 +52,20 @@ FILE_TUS = [
 ]
 
 HEADER = "*** Dumping AST Record Layout"
+BUILDS = {"armhf": "build/rpi-armhf", "arm64": "build/rpi-arm64", "host": "build/host",
+          "x86_64": "build/linux-x86_64", "i686": "build/linux-i686"}
 
 
 def load_commands(build_dir):
+    """compile_commands.json of a build, keyed by the path under its tracker-src/ (each build has its own copy)."""
+    src = os.path.realpath(os.path.join(build_dir, "tracker-src")) + os.sep
     with open(os.path.join(build_dir, "compile_commands.json")) as f:
-        return {os.path.realpath(e["file"]): e for e in json.load(f)}
+        out = {}
+        for e in json.load(f):
+            path = os.path.realpath(os.path.join(e["directory"], e["file"]))
+            if path.startswith(src):
+                out[path[len(src):]] = e
+        return out
 
 
 def dump(entry, extra):
@@ -108,29 +121,32 @@ def size_line(body):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--build-prefix", default="build/polypi-", help="build dirs are <prefix>{host,armhf,arm64}")
-    ap.add_argument("--tracker-src", default="build/<preset>/tracker-src")
+    ap.add_argument("--builds", default=",".join(f"{k}={v}" for k, v in BUILDS.items()),
+                    help="name=build dir,... (armhf is the reference)")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--show", help="print full layouts of this record")
     ap.add_argument("--check", help="comma-separated records that must be identical to the reference")
     a = ap.parse_args()
 
-    root = os.path.realpath(a.tracker_src)
-    cmds = {t: load_commands(a.build_prefix + t) for t in ("armhf", "arm64", "host")}
-    tus = sorted(k for k in cmds["armhf"] if "/core/" in k) if a.all else [os.path.join(root, t) for t in FILE_TUS]
+    builds = dict(b.split("=", 1) for b in a.builds.split(","))
+    cmds = {}
+    for name, d in builds.items():
+        if os.path.exists(os.path.join(d, "compile_commands.json")):
+            cmds[name] = load_commands(d)
+        elif name == "armhf":
+            sys.exit(f"layout_audit: {d}/compile_commands.json is missing (cmake --preset rpi-armhf)")
+        else:
+            print(f"(skipping {name}: {d} is not configured)", file=sys.stderr)
+    tus = sorted(k for k in cmds["armhf"] if k.startswith("core/")) if a.all else FILE_TUS
 
-    configs = {
-        "ref": ("armhf", ["-fshort-enums"]),
-        "armhf": ("armhf", []),
-        "arm64": ("arm64", []),
-        "host": ("host", []),
-    }
+    configs = {"ref": ("armhf", ["-fshort-enums"])}
+    configs.update((name, (name, [])) for name in cmds)
     layouts = {c: {} for c in configs}
 
     def job(args):
         cfg, tu = args
         tgt, extra = configs[cfg]
-        e = cmds[tgt].get(os.path.realpath(tu))
+        e = cmds[tgt].get(tu)
         return cfg, (parse(dump(e, extra)) if e else {})
 
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as ex:
@@ -145,16 +161,16 @@ def main():
 
     ref = layouts["ref"]
     groups = {False: [], True: []}
-    differing = set()
+    differing = {}
     for name in sorted(ref):
         body, has_ptr = ref[name]
         bad = []
-        for c in ("armhf", "arm64", "host"):
+        for c in cmds:
             other = layouts[c].get(name)
             if other is not None and other[0] != body:
                 bad.append(f"{c}={size_line(other[0])}")
         if bad:
-            differing.add(name)
+            differing[name] = [b.split("=")[0] for b in bad]
             groups[has_ptr].append(f"  {name}: ref={size_line(body)} " + " ".join(bad))
     print("Plain-data records that differ (candidates for file-format breakage):")
     print("\n".join(groups[False]) or "  (none)")
@@ -162,7 +178,8 @@ def main():
     print("\n".join(groups[True]) or "  (none)")
     if a.check:
         for name in a.check.split(","):
-            state = "missing" if name not in ref else ("DIFFERS" if name in differing else "identical")
+            state = "missing" if name not in ref else \
+                (f"DIFFERS in {','.join(differing[name])}" if name in differing else "identical")
             print(f"check {name}: {state} ref={size_line(ref[name][0]) if name in ref else '-'}")
     print(f"\n{len(ref)} records checked", file=sys.stderr)
 
