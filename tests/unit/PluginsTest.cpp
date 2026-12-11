@@ -4,12 +4,13 @@
 //   polypi_plugins_test <card dir> <out dir>
 //   polypi_plugins_test --projects <card dir> <out dir> [--seconds N]
 //
-// 1. Engines: the firmware's synth type list is exactly the linked-in engines (CHIP, OXIDE), none of the
-//    Cortex-M-only factory ones; CHIP has its hardware type id 8.
+// 1. Engines: the firmware's synth type list is exactly the linked-in engines (CHIP, OXIDE and the
+//    external ones of POLYPI_EXTRA_SYNTHS), none of the Cortex-M-only factory ones; CHIP has its hardware
+//    type id 8.
 // 2. Notes: synth part 1 is set to CHIP, then to OXIDE (without a sample: its built-in pad; then with a
 //    generated WAV in its "Tape Sample" slot), the sequencer plays a 16-step line on it, and what the card
 //    got (<out>/output.wav) is checked per engine: not silent, not clipped (no sample at full scale).
-//    Each pass is also written to <out>/<engine>.wav.
+//    Each pass is also written to <out>/<engine>.wav. External engines get the same pass each.
 // 3. Effects: every .ptfx stub the platform put into /System/Effects is loaded the way "Load Effect..."
 //    does (PtfxManager::loadPluginFromPath), its parameters set to their defaults (file parameters get a
 //    generated WAV, text parameters their default text), and run over a test sample with the Sample
@@ -45,8 +46,14 @@
 #include <dirent.h>
 #include <string>
 #include <sys/stat.h>
+#include <vector>
 #include <thread>
 #include <vector>
+
+namespace polypi
+{
+std::vector<std::string> nativeSynthCodeNames(); // src/native/NativeSynths.cpp
+}
 
 namespace
 {
@@ -688,7 +695,8 @@ int main(int argc, char** argv)
     EXPECT(hasChip);
     EXPECT(hasOxide);
     EXPECT(!hasFactory);
-    EXPECT(synth.getSynthTypes().size() == 2);
+    const std::vector<std::string> linked = polypi::nativeSynthCodeNames();
+    EXPECT(synth.getSynthTypes().size() == linked.size());
 
     // ---- 2. notes
     mtProject.values.globalTempo = 120.0f;
@@ -714,6 +722,21 @@ int main(int argc, char** argv)
                synth.getSampleName(kPart, 0).c_str());
         EXPECT(ok);
         playEngine("OXIDE-sample", device, out, 4.0);
+    }
+
+    // External engines (POLYPI_EXTRA_SYNTHS): the same line on each one's init patch.
+    for (const std::string& code : linked)
+    {
+        if (code == "CHIP" || code == "OXIDE")
+            continue;
+        int id = -1;
+        for (size_t i = 0; i < synth.getSynthTypes().size(); ++i)
+            if (synth.getInstrumentTypeName(int(i)) == code)
+                id = int(*synth.getSynthTypes()[i]);
+        EXPECT(id >= 100);
+        EXPECT(selectEngine(synth, id));
+        PLOG_I(kTag, "part %d: %s / %s", kPart + 1, synth.getSynthName(kPart).c_str(), synth.getPatchName(kPart).c_str());
+        playEngine(code.c_str(), device, out, 4.0);
     }
 
     // ---- 2b. a project saved with a synth part on an engine that is not here (as from a Tracker+ with the

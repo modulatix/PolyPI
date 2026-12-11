@@ -16,8 +16,64 @@ foreach(_eng IN LISTS POLYPI_PSYN_ENGINES)
   set_source_files_properties("${_src}" TARGET_DIRECTORY tracker_core PROPERTIES
     COMPILE_DEFINITIONS "psyn_plugin_entry=polypi_psyn_entry_${_eng};PRODUCT_WAVE=1")
 endforeach()
+set(_synth_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/native_synths")
+set(_synth_options "-ffast-math;-fno-math-errno")
 set_source_files_properties(${_native_synth_sources} TARGET_DIRECTORY tracker_core PROPERTIES
-  INCLUDE_DIRECTORIES "${POLYPI_SYNTH_INCLUDES}" COMPILE_OPTIONS "-ffast-math;-fno-math-errno")
+  INCLUDE_DIRECTORIES "${POLYPI_SYNTH_INCLUDES};${_synth_gen_dir}" COMPILE_OPTIONS "${_synth_options}")
+# External engines: projects of their own (such as PolyD) that also build a .psyn for the hardware. Each
+# folder has a psyn.conf ("KEY = value": the psyn_builder.py arguments, SOURCES and INCLUDES, paths
+# relative to the folder); its engine is compiled like the SDK ones plus its own include folders and
+# listed after them (NativeSynths.cpp, native_synths_extra.inc).
+set(POLYPI_EXTRA_SYNTHS "" CACHE STRING "Folders of external synth engine projects (each with a psyn.conf) to link in")
+set(_extra_synths_inc "")
+set(_extra_codes "CHIP;OXIDE")
+foreach(_dir IN LISTS POLYPI_EXTRA_SYNTHS)
+  get_filename_component(_dir "${_dir}" ABSOLUTE)
+  if(NOT EXISTS "${_dir}/psyn.conf")
+    message(FATAL_ERROR "POLYPI_EXTRA_SYNTHS: no psyn.conf in ${_dir}")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_dir}/psyn.conf")
+  foreach(_key CODE_NAME DISPLAY_NAME PATCH_FOLDER SOURCES INCLUDES TYPE_ID_WAVE TYPE_ID_PLAY_TRACKER DEFAULT_VOICES
+               MAX_VOICES OUTPUT_CHANNELS HAS_SAMPLE_SLOTS SUPPORTS_IDLE_SLEEP HAS_VOICE_TICK_IDLE HAS_RANDOMIZE_PATCH)
+    unset(_psyn_${_key})
+  endforeach()
+  file(STRINGS "${_dir}/psyn.conf" _conf REGEX "^[A-Z_]+[ \t]*=")
+  foreach(_line IN LISTS _conf)
+    string(REGEX MATCH "^([A-Z_]+)[ \t]*=[ \t]*(.*)$" _ "${_line}")
+    string(STRIP "${CMAKE_MATCH_2}" _psyn_${CMAKE_MATCH_1})
+  endforeach()
+  set(_code "${_psyn_CODE_NAME}")
+  if(_code STREQUAL "" OR _code IN_LIST _extra_codes)
+    message(FATAL_ERROR "POLYPI_EXTRA_SYNTHS: ${_dir}/psyn.conf: CODE_NAME '${_code}' missing or already used")
+  endif()
+  list(APPEND _extra_codes "${_code}")
+  string(TOLOWER "${_code}" _id)
+  set(_flags "0")
+  foreach(_f HAS_SAMPLE_SLOTS SUPPORTS_IDLE_SLEEP HAS_VOICE_TICK_IDLE HAS_RANDOMIZE_PATCH)
+    if(_psyn_${_f})
+      string(APPEND _flags " | PSYN_FLAG_${_f}")
+    endif()
+  endforeach()
+  set(_incs "${POLYPI_SYNTH_INCLUDES};${_synth_gen_dir}")
+  string(REPLACE " " ";" _own_incs "${_psyn_INCLUDES}")
+  foreach(_i IN LISTS _own_incs)
+    list(APPEND _incs "${_dir}/${_i}")
+  endforeach()
+  string(REPLACE " " ";" _srcs "${_psyn_SOURCES}")
+  foreach(_s IN LISTS _srcs)
+    set(_src "${_dir}/${_s}")
+    list(APPEND _native_synth_sources "${_src}")
+    set_source_files_properties("${_src}" TARGET_DIRECTORY tracker_core PROPERTIES
+      COMPILE_DEFINITIONS "psyn_plugin_entry=polypi_psyn_entry_${_id};PRODUCT_WAVE=1"
+      INCLUDE_DIRECTORIES "${_incs}" COMPILE_OPTIONS "${_synth_options}")
+  endforeach()
+  string(APPEND _extra_synths_inc
+    "POLYPI_EXTRA_SYNTH(\"${_code}\", \"${_psyn_DISPLAY_NAME}\", \"${_psyn_PATCH_FOLDER}\", ${_psyn_TYPE_ID_WAVE}, "
+    "${_psyn_TYPE_ID_PLAY_TRACKER}, ${_psyn_DEFAULT_VOICES}, ${_psyn_MAX_VOICES}, ${_psyn_OUTPUT_CHANNELS}, ${_flags}, "
+    "polypi_psyn_entry_${_id})\n")
+  message(STATUS "PolyPI: external synth engine ${_code} (${_dir})")
+endforeach()
+file(CONFIGURE OUTPUT "${_synth_gen_dir}/native_synths_extra.inc" CONTENT "${_extra_synths_inc}" @ONLY)
 # Effects: each editor-fx-sdk/effects/<id>.c is wrapped (effect_wrapper.c.in) so its four exported
 # symbols get a polypi_fx_<id>_ prefix; name/author/flags/scratch come from its // PTFX_* header comments.
 file(GLOB _fx_sources CONFIGURE_DEPENDS "${TRACKER_ROOT}/editor-fx-sdk/effects/*.c")

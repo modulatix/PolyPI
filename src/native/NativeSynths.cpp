@@ -3,8 +3,9 @@
 // On the hardware, synth/source/synths/PsynLoader scans /System/Synths/*.psyn, copies each image into
 // SDRAM, relocates it and calls its Thumb entry point psyn_plugin_entry(). Those images are Cortex-M7
 // machine code, so on the Pi only engines with source code can exist: the SDK reference engines
-// synth-plugin-sdk/engines/{chip,oxide}.cpp, compiled here with the host (CMakeLists.txt renames
-// each one's psyn_plugin_entry to polypi_psyn_entry_<name>).
+// synth-plugin-sdk/engines/{chip,oxide}.cpp, plus external engine projects named in the CMake variable
+// POLYPI_EXTRA_SYNTHS (such as PolyD; their psyn.conf gives the header fields), compiled here with the
+// host (CMakeLists.txt renames each one's psyn_plugin_entry to polypi_psyn_entry_<name>).
 //
 // Everything else in PsynLoader stays as on the device (the PsynHostApi glue, metadata translation, voice
 // sleep, sample slots, randomize, eviction). Patch 0007 changes only two things:
@@ -28,6 +29,10 @@
 
 extern "C" const PsynPluginApi* polypi_psyn_entry_chip(const PsynHostApi* host);
 extern "C" const PsynPluginApi* polypi_psyn_entry_oxide(const PsynHostApi* host);
+#define POLYPI_EXTRA_SYNTH(code, name, folder, wave, tracker, voices, maxVoices, channels, flags, entry) \
+    extern "C" const PsynPluginApi* entry(const PsynHostApi* host);
+#include "native_synths_extra.inc"
+#undef POLYPI_EXTRA_SYNTH
 
 namespace polypi
 {
@@ -38,6 +43,7 @@ struct NativeEngine
 {
     const char* codeName;
     const char* displayName;
+    const char* patchFolder;
     uint16_t typeIdWave;
     uint16_t typeIdPlayTracker; // 0 = dynamic (PsynLoader assigns 100+, in file-name order)
     uint8_t defaultVoices;
@@ -49,14 +55,19 @@ struct NativeEngine
 
 // Values as in synth-plugin-sdk/Makefile (the psyn_builder.py arguments of CHIP.psyn and OXIDE.psyn), so
 // type ids, and with them projects saved on a Tracker+ that use these engines, match the hardware.
-// Sorted by file name, like PsynLoader's scan.
+// External engines follow, with the values of their psyn.conf. The stub folder lists them sorted by file
+// name, like PsynLoader's scan of the card.
 constexpr uint16_t kChipFlags =
   PSYN_FLAG_SUPPORTS_IDLE_SLEEP | PSYN_FLAG_HAS_VOICE_TICK_IDLE | PSYN_FLAG_HAS_RANDOMIZE_PATCH;
 constexpr uint16_t kOxideFlags = PSYN_FLAG_HAS_SAMPLE_SLOTS | PSYN_FLAG_SUPPORTS_IDLE_SLEEP |
                                  PSYN_FLAG_HAS_VOICE_TICK_IDLE | PSYN_FLAG_HAS_RANDOMIZE_PATCH;
 const NativeEngine kEngines[] = {
-    {"CHIP", "Chiptune", 12, 8, 4, 8, 1, kChipFlags, &polypi_psyn_entry_chip},
-    {"OXIDE", "Oxide", 0, 0, 4, 8, 2, kOxideFlags, &polypi_psyn_entry_oxide},
+    {"CHIP", "Chiptune", "CHIP", 12, 8, 4, 8, 1, kChipFlags, &polypi_psyn_entry_chip},
+    {"OXIDE", "Oxide", "OXIDE", 0, 0, 4, 8, 2, kOxideFlags, &polypi_psyn_entry_oxide},
+#define POLYPI_EXTRA_SYNTH(code, name, folder, wave, tracker, voices, maxVoices, channels, flags, entry) \
+    {code, name, folder, wave, tracker, voices, maxVoices, channels, (flags), &entry},
+#include "native_synths_extra.inc"
+#undef POLYPI_EXTRA_SYNTH
 };
 
 constexpr uint32_t kStubPayloadSize = 8; // PsynLoader wants code_size > 0; the bytes are never executed
@@ -76,7 +87,7 @@ std::vector<uint8_t> stubImage(const NativeEngine& e)
     h.type_id_play_tracker = e.typeIdPlayTracker;
     std::strncpy(h.code_name, e.codeName, sizeof(h.code_name) - 1);
     std::strncpy(h.display_name, e.displayName, sizeof(h.display_name) - 1);
-    std::strncpy(h.patch_folder, e.codeName, sizeof(h.patch_folder) - 1);
+    std::strncpy(h.patch_folder, e.patchFolder, sizeof(h.patch_folder) - 1);
     h.default_voices = e.defaultVoices;
     h.max_voices = e.maxVoices;
     h.output_channels = e.outputChannels;
@@ -106,6 +117,7 @@ class NativeSynthsFileSystem final : public polysynth::FileSystem
         {
             files.push_back({stubFileName(e), stubImage(e)});
         }
+        std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return a.name < b.name; });
     }
 
     std::vector<std::string_view> listFiles(const std::string& path,
@@ -202,6 +214,17 @@ class NativeSynthsFileSystem final : public polysynth::FileSystem
 };
 
 } // namespace
+
+// Code names of all linked-in engines (for tests).
+std::vector<std::string> nativeSynthCodeNames()
+{
+    std::vector<std::string> out;
+    for (const auto& e : kEngines)
+    {
+        out.emplace_back(e.codeName);
+    }
+    return out;
+}
 
 // Called from core/synth/Synth.cpp (patch 0007) in place of the card's /System/Synths adapter.
 std::unique_ptr<polysynth::FileSystem> makeNativeSynthsFileSystem(std::unique_ptr<polysynth::FileSystem> cardFolder)

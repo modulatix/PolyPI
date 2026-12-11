@@ -14,7 +14,7 @@ parameter UI, the file browser) is untouched.
 
 | | Available | Unavailable (Cortex-M binary only) |
 |---|---|---|
-| Synths | **CHIP** (Chiptune, type id 8), **OXIDE** (Oxide, id 100 — dynamic, as on the hardware) — `synth-plugin-sdk/engines/*.cpp` | ACD, DIRT, FAT, PERC, VAP, WTFM (`synth/prebuilt/*.psyn`) |
+| Synths | **CHIP** (Chiptune, type id 8), **OXIDE** (Oxide, id 100 — dynamic, as on the hardware) — `synth-plugin-sdk/engines/*.cpp`; external engines on request (`POLYPI_EXTRA_SYNTHS`, below) | ACD, DIRT, FAT, PERC, VAP, WTFM (`synth/prebuilt/*.psyn`) |
 | Sample Editor effects | all 11 of `editor-fx-sdk/effects/*.c`: Add Silence, Analog Kick Gen, Chiptune Voice Gen, Convolution Reverb, Sample Cross-Mod, Haas Effect, Multi-Mode Filter, Speech Gen, Stereo Delay, Stereo to Mono, Transient Shaper | third-party `.ptfx` (ARM code without sources) — the browser lists them as usual, loading says "Cannot load effect" |
 | Built-in Sample Editor effects (17, `core/effector/mtEffect*.cpp`) | all — ordinary core code | — |
 
@@ -42,6 +42,27 @@ The engine list in the UI (choosing a synth in the Instrument Editor) is exactly
   `ns::(anonymous namespace)::E::k`, and the "name without `(`" check took it as invalid → `EnumMax` = −128 → engine
   parameter arrays of negative length. Under `PLATFORM_RPI` only a value that starts with `(` is invalid.
 - A new engine: its source in `POLYPI_PSYN_ENGINES` (`src/native/CMakeLists.txt`) + a line in `kEngines` (`NativeSynths.cpp`).
+
+### External engines (`POLYPI_EXTRA_SYNTHS`)
+Engines that live in projects of their own (and also build a `.psyn` for the hardware), such as
+PolyD (a Model D style monosynth), are linked in without changing PolyPI's sources:
+```bash
+cmake --preset host -DPOLYPI_EXTRA_SYNTHS="/path/to/PolyD;/path/to/Other"
+```
+- Each folder has a `psyn.conf`: `KEY = value` lines with the `psyn_builder.py` arguments in capitals
+  (`CODE_NAME`, `DISPLAY_NAME`, `PATCH_FOLDER`, `TYPE_ID_WAVE`, `TYPE_ID_PLAY_TRACKER`, `DEFAULT_VOICES`,
+  `MAX_VOICES`, `OUTPUT_CHANNELS`, `HAS_SAMPLE_SLOTS`, `SUPPORTS_IDLE_SLEEP`, `HAS_VOICE_TICK_IDLE`,
+  `HAS_RANDOMIZE_PATCH`), `SOURCES` and `INCLUDES` (paths relative to the folder, space-separated). The
+  same file can drive the project's own Makefile, so the stub header here and the real `.psyn` header agree.
+- CMake compiles the sources like the SDK engines (same includes plus the engine's `INCLUDES`, `PRODUCT_WAVE`, `-ffast-math`,
+  `psyn_plugin_entry` renamed to `polypi_psyn_entry_<code in lower case>`) and generates
+  `native_synths/native_synths_extra.inc`, which `NativeSynths.cpp` expands into `kEngines`. A code name
+  that is already linked is a configure error.
+- The stub folder lists all engines sorted by file name, as PsynLoader's scan of a card does; dynamic
+  type ids (`0`) are then given in that order (POLYD after OXIDE: 101).
+- `polypi_plugins_test` expects exactly the linked engines (`polypi::nativeSynthCodeNames()`) and plays
+  the test line on each external one too.
+- Release packages are built without external engines.
 
 ### Projects with unavailable synths
 In a project a synth part stores `synthType` — an **index** into the device's alphabetical engine list (on the Tracker+

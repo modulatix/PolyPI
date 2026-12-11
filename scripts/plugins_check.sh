@@ -3,8 +3,8 @@
 #
 #   scripts/plugins_check.sh [--build DIR] [--out DIR] [--projects CARD]
 #
-# 1. polypi_plugins_test on a fresh card: the synth list is exactly CHIP and OXIDE; notes of each engine
-#    (and OXIDE with a sample) through the sequencer into a WAV "sound card": not silent, not clipped;
+# 1. polypi_plugins_test on a fresh card: the synth list is exactly CHIP, OXIDE and the external engines of
+#    POLYPI_EXTRA_SYNTHS; notes of each engine (and OXIDE with a sample) through the sequencer into a WAV "sound card": not silent, not clipped;
 #    every effect stub in /System/Effects loaded like "Load Effect..." and applied to a test sample.
 # 2. scripts/ptfx_stub_check.py: the stub headers match what editor-fx-sdk/ptfx_builder.py would write.
 # 3. --projects CARD: opens every project in CARD/Projects (on a copy) and plays its song a few seconds,
@@ -31,7 +31,7 @@ mkdir -p "$OUT"
 
 echo "== polypi_plugins_test (synths into a WAV device, Sample Editor effects)"
 if "$BUILD/polypi_plugins_test" "$OUT/sd" "$OUT/test" >"$OUT/plugins-test.log" 2>&1; then
-  grep -E "pluginstest .*(synth engines|CHIP:|OXIDE|  [A-Z].*frames|PASS)" "$OUT/test/plugins-test.log" | sed 's/^\[[^]]*\] I pluginstest /  /'
+  grep -E "pluginstest .*(synth engines|part 1:|clipped samples|OXIDE slot|  [A-Z].*frames|PASS)" "$OUT/test/plugins-test.log" | sed 's/^\[[^]]*\] I pluginstest /  /'
 else
   grep -E "FAIL" "$OUT/test/plugins-test.log" >&2 || tail -20 "$OUT/plugins-test.log" >&2
   echo "FAIL: polypi_plugins_test ($OUT/test/plugins-test.log)" >&2
