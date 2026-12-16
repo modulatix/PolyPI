@@ -27,6 +27,12 @@ add_test(NAME polypi_sample_order_test
          COMMAND sh -c "rm -rf \"$1\" && \"$2\" \"$1\" >/dev/null && \"$3\" \"$1\"" sh
                  ${CMAKE_CURRENT_BINARY_DIR}/sample-order-card ${CMAKE_SOURCE_DIR}/scripts/fill_sd.sh
                  $<TARGET_FILE:polypi_sample_order_test>)
+# The same on a real FAT file system (a disk image macOS mounts; skipped when it cannot be made).
+if(APPLE)
+  add_test(NAME polypi_fat_card_check
+           COMMAND ${CMAKE_SOURCE_DIR}/scripts/fat_card_check.sh --build $<TARGET_FILE_DIR:polypi_sample_order_test>)
+  set_tests_properties(polypi_fat_card_check PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 # polypi_audio_test <card dir> <out dir>: the audio pipeline with the firmware (scripts/audio_check.sh).
 polypi_test(polypi_audio_test unit/AudioTest.cpp)
 # polypi_midi_test --unit (ctest) or <card dir> <out dir> with the firmware (scripts/midi_check.sh).

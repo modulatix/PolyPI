@@ -98,7 +98,13 @@ In order of preference:
   `instrument_NN.mti` + `samples/instrNN.wav`), workspace files by index, `.mod`/`.it` samples by their index in the
   file. Only corner cases can differ from a Tracker: two `.pti` files with the same slot number in one project (the
   device loads the one first in FAT order, here the first by name) and a folder longer than a browser's list (256
-  entries: the device keeps the first ones in FAT order, here by name). `polypi_sample_order_test` checks it end to end.
+  entries: the device keeps the first ones in FAT order, here by name). `polypi_sample_order_test` checks it end to end,
+  `scripts/fat_card_check.sh` on a real FAT file system (a disk image macOS mounts; also in `ctest` on the Mac).
+- **A FAT/exFAT card on the Mac.** macOS gives every file a program creates the `com.apple.provenance` attribute and
+  keeps it in a `._name` file next to it, which goes away with `name`. Listings show these files as hidden (a leading
+  dot), and removing a folder (`removeDirWithFiles`, `removeOnlyDirFiles`) skips entries that vanished meanwhile.
+  It used to stop there: the Workspace stayed half cleared when a project was opened, and a project of the old layout
+  (`instrument_NN.mti`) got the `instrument_NN.pti` of the projects opened before in its slots.
 - `enableFastSeek`/`readSectorsAsync` (sample streaming): a virtual volume, one fragment per file; the core computes the LBAs.
 - Switching cards at run time — `fileSystemImpl().setRoot(path)` (main thread; a bad path → `false`, the old one stays).
   `update()` checks every 500 ms whether the directory vanished or came back and calls the core's mount callback, as on

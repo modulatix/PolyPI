@@ -3,12 +3,14 @@
 // directory lists sorted by name. The firmware must not depend on that difference:
 //   1. Sample Loader, several files at once: the files are imported in the order the browser shows
 //      (the firmware's FileBrowser sorts by name, case-insensitive), whatever order they were created
-//      in; macOS "._" files and other files are left out.
+//      in and whatever their dates; macOS "._" files and other files are left out.
 //   2. The project saved, then copied "by a computer" into another project with its files created in
 //      reverse order, some instruments renamed to the "01 name.pti" form the firmware also reads and
 //      a macOS "._" file next to them: opened, every slot has its own sample again.
 //   3. The same with streamed samples (longer than the pre-cache, read from the card by LBA), the
-//      project opened again after another one: every slot streams its own file.
+//      project opened again after another one: every slot streams its own file, and the Workspace
+//      holds nothing of the project opened before (scripts/fat_card_check.sh runs this on a FAT card,
+//      where macOS "._" files used to stop the Workspace from being cleared).
 //   4. Optionally every project of a stock Tracker card (made on the hardware, the old
 //      instrument_NN.mti + samples/instrNN.wav layout): each slot holds the length and the first
 //      frames of its own instrNN.wav.
@@ -54,6 +56,7 @@ int failures = 0;
     } while (0)
 
 PlatformImpl* gPlatform = nullptr;
+std::string gCard;
 Tracker* gTracker = nullptr;
 
 void step()
@@ -130,6 +133,12 @@ bool writeConstWav(const std::string& path, int frames, int16_t value)
     for (int i = 0; i < frames; ++i)
         u16(static_cast<uint16_t>(value));
     return bool(out);
+}
+
+// macOS keeps the extended attributes of "x" in "._x" on a FAT card and copies them along with "x".
+bool isAppleDouble(const stdfs::path& p)
+{
+    return p.filename().string().rfind("._", 0) == 0;
 }
 
 struct WavInfo
@@ -254,6 +263,18 @@ void testMultiImport(const std::string& card)
     EXPECT(writeHostFile(dir + "/._s2.wav", "AppleDouble metadata, not a wave"));
     EXPECT(writeHostFile(dir + "/notes.txt", "not a sample"));
     ::mkdir((dir + "/sub").c_str(), 0777);
+    // Dates in yet another order, a day apart: neither names nor dates may matter.
+    std::error_code ec;
+    const auto now = stdfs::file_time_type::clock::now();
+    int age = 0;
+    for (int i : { 1, 4, 0, 5, 2, 3 })
+        stdfs::last_write_time(dir + "/" + kOrder[i].name + ".wav", now - std::chrono::hours(24 * ++age), ec);
+    EXPECT(!ec);
+    // The host's own order: creation order on FAT, name or hash order elsewhere.
+    std::string raw;
+    for (auto it = stdfs::directory_iterator(dir, ec); !ec && it != stdfs::directory_iterator(); it.increment(ec))
+        raw += (raw.empty() ? "" : ", ") + it->path().filename().string();
+    PLOG_I(kTag, "host directory order: %s", raw.c_str());
 
     // The Sample Loader's own browser (cSampleImporter::bindExplorerScratch) on our FileSystem.
     static char names[kMaxFilesListLength * (kMaxFileNameLen + 2)];
@@ -324,7 +345,7 @@ void testCopiedProject(const std::string& card)
     std::sort(files.rbegin(), files.rend());
     for (const stdfs::path& p : files)
     {
-        if (stdfs::is_directory(p, ec))
+        if (stdfs::is_directory(p, ec) || isAppleDouble(p))
             continue;
         std::string rel = stdfs::relative(p, src, ec).string();
         if (rel == "instruments/1 alpha.pti")
@@ -390,6 +411,30 @@ void expectStreamSlots(const char* when, int firstSlot)
         EXPECT(ok);
     }
     PLOG_I(kTag, "%s (streamed, value near the end): %s", when, slots.c_str());
+    // Nothing left over from the project opened before (a half-cleared Workspace keeps its instruments).
+    for (int slot = 0; slot < kSampleInstrumentsCount; ++slot)
+    {
+        if (slot >= firstSlot && slot < firstSlot + kStreamCount)
+            continue;
+        if (mtProject.instrument[slot].isActive)
+            PLOG_E(kTag, "%s: slot %d holds '%s', expected empty", when, slot + 1, slotName(slot).c_str());
+        EXPECT(!mtProject.instrument[slot].isActive);
+    }
+    // ...and no instrument files of other slots in the Workspace: they would be loaded into a project of the
+    // old layout (instrument_NN.mti), as the stock card's projects showed on a FAT card.
+    std::error_code ec;
+    for (auto it = stdfs::directory_iterator(gCard + "/Workspace/instruments", ec);
+         !ec && it != stdfs::directory_iterator(); it.increment(ec))
+    {
+        const std::string name = it->path().filename().string();
+        int number = 0;
+        if (isAppleDouble(it->path()) || std::sscanf(name.c_str(), "instrument_%d", &number) != 1)
+            continue;
+        bool own = number - 1 >= firstSlot && number - 1 < firstSlot + kStreamCount;
+        if (!own)
+            PLOG_E(kTag, "%s: Workspace/instruments/%s is left over", when, name.c_str());
+        EXPECT(own);
+    }
 }
 
 // 3. Streamed samples, imported out of creation order, then the project saved, copied out of order
@@ -446,7 +491,7 @@ void testStreamed(const std::string& card)
             stdfs::create_directories(dst / stdfs::relative(p, src, ec), ec);
     std::sort(files.rbegin(), files.rend());
     for (const stdfs::path& p : files)
-        if (!stdfs::is_directory(p, ec))
+        if (!stdfs::is_directory(p, ec) && !isAppleDouble(p))
             EXPECT(stdfs::copy_file(p, dst / stdfs::relative(p, src, ec), ec));
 
     EXPECT(openProject("/Projects", "Order"));
@@ -527,6 +572,7 @@ int main(int argc, char** argv)
         return 2;
     }
     const std::string card = argv[1];
+    gCard = card;
     polypi::logSetLevel(polypi::LogLevel::kInfo);
 
     PlatformImpl::Options options;

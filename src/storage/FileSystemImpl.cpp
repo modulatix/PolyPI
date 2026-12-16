@@ -851,12 +851,20 @@ bool FileSystemImpl::deleteTree(const std::string& hostDir, bool removeDir)
     }
     ::closedir(d);
 
+    // An entry may vanish once the list is taken, and that is no error: on a FAT or exFAT card mounted
+    // by macOS, "._name" holds the extended attributes of "name" (macOS gives every file a program
+    // creates com.apple.provenance) and goes away with it. Stopping there left the Workspace half
+    // cleared, so an opened project got instruments of the projects opened before.
     for (const std::string& name : names)
     {
         std::string full = hostDir + "/" + name;
         struct stat st;
         if (::lstat(full.c_str(), &st) != 0)
+        {
+            if (errno == ENOENT)
+                continue;
             return false;
+        }
         if (S_ISDIR(st.st_mode))
         {
             if (!deleteTree(full, true))
@@ -866,7 +874,7 @@ bool FileSystemImpl::deleteTree(const std::string& hostDir, bool removeDir)
         {
             if (isLocked(static_cast<uint64_t>(st.st_dev), static_cast<uint64_t>(st.st_ino), true, nullptr))
                 return false; // FatFS stops at a locked file
-            if (::unlink(full.c_str()) != 0)
+            if (::unlink(full.c_str()) != 0 && errno != ENOENT)
                 return false;
         }
     }
