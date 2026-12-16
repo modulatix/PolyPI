@@ -116,6 +116,9 @@ In order of preference:
   down yet, in Release it is still down. Encoder: clicks within 100 ms → the i.MX acceleration table.
 - Keys are scancodes (`SDL_Scancode`), named in `Keymap.cpp`. Shift is a tracker button, never a chord modifier. A key
   releases what it pressed even after a layer change. New action: `buildActions()` + `kDefaults` + `keyboard.md`.
+- Ctrl/Alt/Cmd for chords: the modifier key's own event or the modifiers the system reports with the key
+  (`KeyboardInput::keyEvent(..., systemMods)`: SDL's `mod`, on macOS also the Cocoa event's own flags via
+  `KeyEventFlags`), so a chord survives a lost modifier event. Key scripts skip the OS: `flagtap` stands in for that.
 - The firmware's on-screen keyboard matches the QWERTY pad grid: names are typed in the PADS layer.
 
 ## The PolyPI menu (`src/frontend/menu`)

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "input/KeyboardInput.h"
+#include "frontend/KeyEventFlags.h"
 #include "frontend/menu/PortMenu.h"
 #include "frontend/SdlVideo.h"
 
@@ -89,6 +90,8 @@ class SdlInput
     void draw(SDL_Renderer* r, const FrameLayout& layout);
 
   private:
+    // Modifier keys held with a key event, as SDL and the system's own event say (KeyboardInput::SystemMod).
+    uint8_t heldModifiers(const SDL_KeyboardEvent& k) const;
     struct Rgb
     {
         uint8_t r, g, b;
@@ -112,6 +115,7 @@ class SdlInput
     PlatformImpl& platform;
     const Keymap& map;
     KeyboardInput kb;
+    KeyEventFlags keyFlags; // modifiers carried by the system's key events (macOS)
     SdlVideo* video = nullptr;
     uint32_t shownVersion = 0;
     uint32_t shownLeds = 0;

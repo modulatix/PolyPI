@@ -72,8 +72,10 @@ struct Rig
         encoder.setChangeCallback(pot);
         events.clear();
     }
-    void down(const char* k) { kb.keyEvent(sc(k), true, false, caps, now); }
-    void up(const char* k) { kb.keyEvent(sc(k), false, false, caps, now); }
+    void down(const char* k, uint8_t systemMods = 0) { kb.keyEvent(sc(k), true, false, caps, now, systemMods); }
+    void up(const char* k, uint8_t systemMods = 0) { kb.keyEvent(sc(k), false, false, caps, now, systemMods); }
+    // A key with modifiers the system reports, without key events of the modifiers themselves.
+    void tapWith(const char* k, uint8_t systemMods) { down(k, systemMods), up(k, systemMods); }
     void tap(const char* k) { down(k), up(k); }
     void tick(uint32_t ms)
     {
@@ -217,6 +219,83 @@ void testLayers()
     CHECK(events.empty());
 }
 
+// Ctrl+Q / Ctrl+A (encoder +-10): Ctrl from its own key event (left or right) or only from the modifier
+// state the system reports with the key (the Ctrl event was lost on the way) - Ctrl+A must never turn
+// into a bare A (-1).
+void testBigStep()
+{
+    using KI = polypi::KeyboardInput;
+    Rig r;
+    auto encoderSum = [&]() {
+        r.tick(1);
+        int sum = 0;
+        for (const Event& ev : events)
+            sum += ev.group == 'e' ? ev.kind : 0;
+        events.clear();
+        r.tick(200); // next taps in a new encoder window
+        events.clear();
+        return sum;
+    };
+    r.down("LCTRL");
+    r.tap("A");
+    CHECK(encoderSum() == -10);
+    r.tap("Q");
+    CHECK(encoderSum() == 10);
+    r.up("LCTRL");
+    r.down("RCTRL");
+    r.tap("A");
+    CHECK(encoderSum() == -10);
+    r.up("RCTRL");
+
+    r.tapWith("A", KI::kSysLCtrl);
+    CHECK(encoderSum() == -10);
+    r.tapWith("Q", KI::kSysRCtrl);
+    CHECK(encoderSum() == 10);
+    r.tap("A"); // the system's modifiers do not stick to the next key
+    CHECK(encoderSum() == -1);
+
+    // the port menu took Ctrl's key event (released everything), Ctrl still held when it closes
+    r.down("LCTRL");
+    r.kb.releaseAll(r.now);
+    r.tapWith("A", KI::kSysLCtrl);
+    CHECK(encoderSum() == -10);
+    r.up("LCTRL");
+
+    // pads layer: Ctrl+A is the encoder, not pad 24; left Alt known only from the system still escapes
+    r.caps = true;
+    r.tap("CAPSLOCK");
+    r.tapWith("A", KI::kSysLCtrl);
+    CHECK(encoderSum() == -10);
+    r.tapWith("A", KI::kSysLAlt);
+    CHECK(encoderSum() == -1);
+    r.tapWith("A", KI::kSysLAlt | KI::kSysLCtrl);
+    CHECK(encoderSum() == -10);
+    r.tap("A");
+    CHECK(events.size() == 2 && events[0] == (Event{ 'p', SwitchGroup::kPress, 24 }));
+    events.clear();
+    r.caps = false;
+    r.tap("CAPSLOCK");
+
+    // holding Ctrl+A repeats the big step
+    r.down("LCTRL");
+    r.down("A");
+    r.tick(1);
+    events.clear();
+    r.tick(1000); // first repeat at 400 ms, then 8 per second
+    int sum = 0;
+    for (const Event& ev : events)
+        sum += ev.kind;
+    CHECK(sum <= -50 && sum % 10 == 0);
+    r.up("A");
+    r.up("LCTRL");
+    events.clear();
+
+    // quit with modifiers known only from the system
+    r.tapWith("BACKSPACE", KI::kSysLCtrl | KI::kSysLAlt);
+    CHECK(r.kb.quitRequested());
+    CHECK(events.empty());
+}
+
 void testHold()
 {
     Rig r;
@@ -289,6 +368,7 @@ int main()
 {
     testKeymapParse();
     testLayers();
+    testBigStep();
     testHold();
     testEncoder();
     std::printf("%d checks, %d failures\n", checks, failures);

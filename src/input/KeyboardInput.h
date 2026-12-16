@@ -26,9 +26,26 @@ class KeyboardInput
   public:
     KeyboardInput(const Keymap& keymap, SwitchGroupImpl& buttons, SwitchGroupImpl& pads, EncoderImpl& encoder);
 
+    // Modifier keys the system reports as held with an event: bit N = scancode 224 + N (kSysLCtrl...).
+    enum SystemMod : uint8_t
+    {
+        kSysLCtrl = 1 << 0,
+        kSysLShift = 1 << 1,
+        kSysLAlt = 1 << 2,
+        kSysLGui = 1 << 3,
+        kSysRCtrl = 1 << 4,
+        kSysRShift = 1 << 5,
+        kSysRAlt = 1 << 6,
+        kSysRGui = 1 << 7,
+    };
+
     // A key went down or up. Auto-repeat events of the OS must be filtered out by the caller (or
     // passed with repeat = true: they are ignored). capsLock: the OS's Caps Lock state with the event.
-    void keyEvent(uint16_t scancode, bool down, bool repeat, bool capsLock, uint32_t nowMs);
+    // systemMods (SystemMod bits): the modifiers the system says are held. A modifier counts as held
+    // if either its own key event came here or the system reports it: the modifier's own event can be
+    // lost on the way (taken by another program or a remapping tool, pressed while the port menu had
+    // the keyboard, a key remapped to Ctrl by the desktop's keymap), and then Ctrl+A must not turn into A.
+    void keyEvent(uint16_t scancode, bool down, bool repeat, bool capsLock, uint32_t nowMs, uint8_t systemMods = 0);
     // Caps Lock state seen outside key events (window focus regained...).
     void setCapsLock(bool on);
     // Releases everything (the window lost focus: key-up events would never come).
@@ -68,6 +85,11 @@ class KeyboardInput
     void release(uint16_t scancode, uint32_t nowMs);
     uint8_t chordMods() const;
     bool isDown(uint16_t scancode) const { return scancode < kMaxKeys && down[scancode]; }
+    // Down by its own event, or (modifier keys) by the system's report with the current event.
+    bool modDown(uint16_t scancode) const
+    {
+        return isDown(scancode) || (scancode >= 224 && scancode <= 231 && (systemMods >> (scancode - 224)) & 1);
+    }
 
     static constexpr int kMaxKeys = 256;
 
@@ -82,6 +104,7 @@ class KeyboardInput
     std::array<uint8_t, SwitchGroupImpl::kMaxSwitches> buttonRefs{};
     std::array<uint8_t, SwitchGroupImpl::kMaxSwitches> padRefs{};
 
+    uint8_t systemMods = 0; // SystemMod bits of the event being handled
     bool usesCapsLock = true;
     bool capsLock = false;
     bool lockToggled = false;

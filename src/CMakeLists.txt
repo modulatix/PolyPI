@@ -67,6 +67,7 @@ add_executable(polypi
   app/Options.cpp
   app/Startup.cpp
   app/main.cpp
+  frontend/KeyEventFlags.cpp
   frontend/KeyScript.cpp
   frontend/SdlAudio.cpp
   frontend/SdlInput.cpp
@@ -79,6 +80,10 @@ add_executable(polypi
   frontend/menu/PortMenuPages.cpp)
 target_compile_options(polypi PRIVATE -Wall -Wextra -fno-exceptions -fno-rtti)
 target_link_libraries(polypi PRIVATE polypi_platform tracker_core SDL3::SDL3-shared)
+if(APPLE)
+  # KeyEventFlags reads the current NSEvent through the Objective-C runtime.
+  target_link_libraries(polypi PRIVATE objc)
+endif()
 if(CMAKE_CROSSCOMPILING)
   # On the Pi: libSDL3.so.0 next to the binary or in ./lib (deployed by scripts/deploy_pi.sh), else the system.
   set_target_properties(polypi PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "\$ORIGIN;\$ORIGIN/lib")

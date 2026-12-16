@@ -95,6 +95,13 @@ right from the keyboard: turn Caps Lock on and type. On it `-`/`=` are Backspace
   400 ms at 12 clicks/s, speeding up to 30/s within 2 s; at high speed the firmware's acceleration kicks in.
   `Shift`+encoder is the firmware's own "boost".
 - A key releases what it pressed even if the layer changed while it was held. Losing the window focus releases everything.
+- Ctrl, Alt and Cmd count as held if their own key event came or if the system says so with the key's event (SDL's
+  modifier state; on macOS also the flags of the key's own Cocoa event, which SDL ignores). So `Ctrl+A` stays `Ctrl+A`
+  when the Ctrl key's own event is lost on the way: taken by another program or a remapping/remote-control tool, a key
+  the desktop's keymap turns into Ctrl (`ctrl:nocaps`), or Ctrl pressed while the F12 menu had the keyboard. Before,
+  such a `Ctrl+A` was a bare `A` (−1), which on the pattern's first step does nothing.
+- `polypi --log-level debug` logs every key as it arrives (name, scancode, SDL's modifiers, the modifier keys counted as
+  held): the first thing to look at when a key "does nothing".
 
 ## On screen
 
@@ -186,6 +193,7 @@ master changed), `midi-channel-pick.png` (choosing the devices of channel 2), `m
 
 ```bash
 scripts/keys_scenario.sh            # new project → notes from the pads → encoder → Save As → New → Open; grid autohide;
+                                    # Ctrl+Q/Ctrl+A (±10), left/right Ctrl, Ctrl only in the event's modifiers, held from F12;
                                     # F12 menu: SD folder on the fly + restart, screen/pads on the fly + restart;
                                     # the MIDI page with two virtual devices: routes in [midi] and after a restart;
                                     # F8 (Sample Edit) for the first time while playing: the pop-up, Cancel, Yes;
@@ -195,5 +203,7 @@ scripts/keys_scenario.sh --shots    # + screenshots of the overlay and the menu 
 
 The scripts are `tests/keys/*.keys`, played by `polypi --keys-script <file> --script-out <dir>`: keys go in as SDL events
 (`SDL_PushEvent`), the same way a real keyboard's do; frames are taken along the way. Commands: `tap`, `down`, `up`,
-`hold`, `repeat`, `caps on|off`, `type` (text into a menu text field), `wait`, `shot`, `frame`, `log`, `quit`
-(described in `src/frontend/KeyScript.h`).
+`hold`, `flagtap` (a key with Ctrl/Alt/Cmd only in the event's modifier state, as when the modifier's own event was
+lost), `repeat`, `caps on|off`, `type` (text into a menu text field), `wait`, `shot`, `frame`, `log`, `quit`
+(described in `src/frontend/KeyScript.h`). Script keys skip the operating system: what the OS or other programs do
+with a key (system shortcuts, remapping tools) is checked by hand with real key presses.

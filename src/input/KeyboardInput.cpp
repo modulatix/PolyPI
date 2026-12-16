@@ -22,13 +22,13 @@ uint8_t KeyboardInput::chordMods() const
     // Alt keys that switch layers are not chord modifiers (left Alt+Q is Q in the main layer).
     const uint16_t hold = map.layerKey(kLayerHold);
     const uint16_t escape = map.layerKey(kLayerEscape);
-    auto altDown = [&](uint16_t key) { return isDown(key) && key != hold && key != escape; };
+    auto altDown = [&](uint16_t key) { return modDown(key) && key != hold && key != escape; };
     uint8_t mods = kModNone;
-    if (isDown(kLCtrl) || isDown(kRCtrl))
+    if (modDown(kLCtrl) || modDown(kRCtrl))
         mods |= kModCtrl;
     if (altDown(kLAlt) || altDown(kRAlt))
         mods |= kModAlt;
-    if (isDown(kLGui) || isDown(kRGui))
+    if (modDown(kLGui) || modDown(kRGui))
         mods |= kModGui;
     return mods;
 }
@@ -51,9 +51,11 @@ void KeyboardInput::setHelpVisible(bool on)
     }
 }
 
-void KeyboardInput::keyEvent(uint16_t scancode, bool isDownEvent, bool repeat, bool caps, uint32_t nowMs)
+void KeyboardInput::keyEvent(uint16_t scancode, bool isDownEvent, bool repeat, bool caps, uint32_t nowMs,
+                             uint8_t sysMods)
 {
     setCapsLock(caps);
+    systemMods = sysMods;
     if (repeat || scancode >= kMaxKeys)
         return;
 
@@ -84,7 +86,7 @@ void KeyboardInput::keyEvent(uint16_t scancode, bool isDownEvent, bool repeat, b
     // though left Alt is the pads layer's escape key.
     {
         uint8_t raw = chordMods();
-        if (isDown(kLAlt) || isDown(kRAlt))
+        if (modDown(kLAlt) || modDown(kRAlt))
             raw |= kModAlt;
         const KeyAction a = map.mainAction({ scancode, raw });
         if (a.kind == ActionKind::kPort)
@@ -112,8 +114,10 @@ void KeyboardInput::keyEvent(uint16_t scancode, bool isDownEvent, bool repeat, b
     }
 
     const uint8_t mods = chordMods();
+    // The escape key (left Alt) may also be held without its own event having come here.
+    const bool escaping = escapeKeyDown || (escapeKey != 0 && modDown(escapeKey));
     KeyAction action;
-    if (padsLayer() && !escapeKeyDown && (mods & (kModCtrl | kModGui)) == 0)
+    if (padsLayer() && !escaping && (mods & (kModCtrl | kModGui)) == 0)
     {
         const int pad = map.padForKey(scancode);
         if (pad >= 0)

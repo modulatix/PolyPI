@@ -7,6 +7,9 @@
 //   tap KEY [KEY...]      press and release each key in turn (hold/gap: see "taptime")
 //   down KEY / up KEY     press / release (with the modifiers of the chord)
 //   hold KEY MS           press, wait MS, release
+//   flagtap MOD+KEY       tap KEY with MOD (CTRL, RCTRL, ALT, RALT, GUI, RGUI) only in the event's modifier
+//                         state, without key events of the modifier itself: as when the modifier's own
+//                         event was swallowed on the way (another program, a remapping tool)
 //   repeat N CMD...       run CMD N times (e.g. "repeat 8 tap DOWN")
 //   caps on|off           Caps Lock (pads layer) on/off
 //   type TEXT             text input (SDL_EVENT_TEXT_INPUT) as typed into a text field, e.g. in the
@@ -71,7 +74,7 @@ class KeyScript
 
     bool parseLine(const std::string& line, int lineNo, std::vector<Item>& out);
     bool parseKeys(const std::string& token, std::vector<uint16_t>& keys);
-    void pushKey(uint16_t scancode, bool down, SDL_Window* window);
+    void pushKey(uint16_t scancode, bool down, SDL_Window* window, SDL_Keymod extraMod = 0);
     SDL_Keymod modState() const;
 
     std::deque<Item> items;

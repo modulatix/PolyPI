@@ -127,6 +127,43 @@ bool KeyScript::parseLine(const std::string& rawLine, int lineNo, std::vector<It
         }
         return true;
     }
+    if (cmd == "FLAGTAP")
+    {
+        if (w.size() < 2)
+            return bad("flagtap MOD+KEY");
+        for (size_t i = 1; i < w.size(); ++i)
+        {
+            std::string rest = upper(w[i]);
+            SDL_Keymod mod = 0;
+            for (size_t plus; (plus = rest.find('+')) != std::string::npos && plus > 0;)
+            {
+                const std::string m = rest.substr(0, plus);
+                if (m == "CTRL" || m == "LCTRL")
+                    mod |= SDL_KMOD_LCTRL;
+                else if (m == "RCTRL")
+                    mod |= SDL_KMOD_RCTRL;
+                else if (m == "ALT" || m == "LALT")
+                    mod |= SDL_KMOD_LALT;
+                else if (m == "RALT")
+                    mod |= SDL_KMOD_RALT;
+                else if (m == "GUI" || m == "CMD" || m == "LGUI")
+                    mod |= SDL_KMOD_LGUI;
+                else if (m == "RGUI")
+                    mod |= SDL_KMOD_RGUI;
+                else
+                    return bad("flagtap: unknown modifier");
+                rest = rest.substr(plus + 1);
+            }
+            const uint16_t key = Keymap::scancodeFromName(rest);
+            if (key == 0 || mod == 0)
+                return bad("flagtap MOD+KEY");
+            outItems.push_back({ Op::kKeyDown, key, static_cast<int>(mod), {}, lineNo });
+            outItems.push_back({ Op::kWait, 0, tapHoldMs, {}, lineNo });
+            outItems.push_back({ Op::kKeyUp, key, static_cast<int>(mod), {}, lineNo });
+            outItems.push_back({ Op::kWait, 0, tapGapMs, {}, lineNo });
+        }
+        return true;
+    }
     if (cmd == "HOLD")
     {
         std::vector<uint16_t> keys;
@@ -251,7 +288,7 @@ SDL_Keymod KeyScript::modState() const
     return mod;
 }
 
-void KeyScript::pushKey(uint16_t scancode, bool down, SDL_Window* window)
+void KeyScript::pushKey(uint16_t scancode, bool down, SDL_Window* window, SDL_Keymod extraMod)
 {
     if (down)
         downKeys.push_back(scancode);
@@ -262,7 +299,7 @@ void KeyScript::pushKey(uint16_t scancode, bool down, SDL_Window* window)
     e.key.timestamp = SDL_GetTicksNS();
     e.key.windowID = window != nullptr ? SDL_GetWindowID(window) : 0;
     e.key.scancode = static_cast<SDL_Scancode>(scancode);
-    e.key.mod = modState();
+    e.key.mod = modState() | extraMod;
     e.key.key = SDL_GetKeyFromScancode(e.key.scancode, e.key.mod, false);
     e.key.down = down;
     e.key.repeat = false;
@@ -286,7 +323,7 @@ bool KeyScript::step(uint32_t nowMs, SDL_Window* window)
         {
         case Op::kKeyDown:
         case Op::kKeyUp:
-            pushKey(it.scancode, it.op == Op::kKeyDown, window);
+            pushKey(it.scancode, it.op == Op::kKeyDown, window, static_cast<SDL_Keymod>(it.value));
             break;
         case Op::kCaps:
             caps = it.value != 0;

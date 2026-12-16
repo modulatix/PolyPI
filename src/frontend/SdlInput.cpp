@@ -2,6 +2,7 @@
 // when the overlay changes. The drawing itself is in SdlInputOverlay.cpp.
 #include "frontend/SdlInput.h"
 
+#include "platform/Log.h"
 #include "platform/PlatformImpl.h"
 
 #include <algorithm>
@@ -25,6 +26,27 @@ uint8_t chordMods(SDL_Keymod mod)
         m |= kModGui;
     return m;
 }
+
+// The modifier keys SDL says are held with a key event (KeyboardInput::SystemMod bits): its own
+// modifier state, built from the modifier keys' events it saw, and on Wayland/X11 from the compositor's
+// or X server's modifier state (which includes keys the keymap turns into Ctrl, e.g. ctrl:nocaps).
+uint8_t sdlModifierKeys(SDL_Keymod mod)
+{
+    uint8_t m = 0;
+    if (mod & SDL_KMOD_LCTRL)
+        m |= KeyboardInput::kSysLCtrl;
+    if (mod & SDL_KMOD_RCTRL)
+        m |= KeyboardInput::kSysRCtrl;
+    if (mod & SDL_KMOD_LALT)
+        m |= KeyboardInput::kSysLAlt;
+    if (mod & SDL_KMOD_RALT)
+        m |= KeyboardInput::kSysRAlt;
+    if (mod & SDL_KMOD_LGUI)
+        m |= KeyboardInput::kSysLGui;
+    if (mod & SDL_KMOD_RGUI)
+        m |= KeyboardInput::kSysRGui;
+    return m;
+}
 } // namespace
 
 SdlInput::SdlInput(PlatformImpl& platform, const Keymap& keymap)
@@ -46,9 +68,23 @@ void SdlInput::attach(SdlVideo& v)
     v.setOverlay([this](SDL_Renderer* r, const FrameLayout& layout) { draw(r, layout); });
 }
 
+uint8_t SdlInput::heldModifiers(const SDL_KeyboardEvent& k) const
+{
+    return sdlModifierKeys(k.mod) | keyFlags.modifiers(k);
+}
+
 void SdlInput::handleEvent(const SDL_Event& e)
 {
     const uint32_t now = platform.timerImpl().millis();
+    if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) && !e.key.repeat)
+    {
+        // --log-level debug: what the system delivered, for reports like "this key does nothing".
+        const char* name = Keymap::nameFromScancode(static_cast<uint16_t>(e.key.scancode));
+        PLOG_D("keys", "%s %s (scancode %d), SDL modifiers 0x%04x, held modifier keys 0x%02x",
+               e.type == SDL_EVENT_KEY_DOWN ? "down" : "up", name != nullptr ? name : "?",
+               static_cast<int>(e.key.scancode), static_cast<unsigned>(e.key.mod),
+               static_cast<unsigned>(heldModifiers(e.key)));
+    }
     if (settings.isOpen())
     {
         // The menu takes every key; only the quit chord still quits.
@@ -73,7 +109,7 @@ void SdlInput::handleEvent(const SDL_Event& e)
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         kb.keyEvent(static_cast<uint16_t>(e.key.scancode), e.type == SDL_EVENT_KEY_DOWN, e.key.repeat,
-                    (e.key.mod & SDL_KMOD_CAPS) != 0, now);
+                    (e.key.mod & SDL_KMOD_CAPS) != 0, now, heldModifiers(e.key));
         if (kb.takeMenuRequest())
         {
             // Nothing stays pressed in the tracker while the menu has the keyboard.

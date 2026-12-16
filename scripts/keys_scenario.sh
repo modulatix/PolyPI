@@ -4,7 +4,8 @@
 # Open; and the pad grid's autohide. The port settings menu (F12) - SD card folder changed on the
 # fly and kept after a restart, screen and pad settings applied at once and saved to polypi.ini. The
 # MIDI page with two virtual devices - routes saved to [midi] and shown the same after a restart. The
-# Sample Editor opened for the first time while the pattern plays (it used to crash behind the
+# Encoder big steps (Ctrl+Q/A) with Ctrl arriving only as the event's modifier state, or held from the F12
+# menu. Sample Editor opened for the first time while the pattern plays (it used to crash behind the
 # "stop the pattern?" pop-up). Every firmware screen (Config with all its sections, Master, Performance, File,
 # Song...) opened and walked, stopped and while playing (Config used to crash at once). Needs a window (cocoa on the Mac; on Linux any SDL video driver that can open one).
 #
@@ -57,6 +58,21 @@ check "pattern file written" '[ -n "$(ls "$OUT/sd/Projects/keys/patterns" 2>/dev
 check "pads entered notes (edited != new project)" '! same_body "$F/02-before-save.ppm" "$F/05-new.ppm"'
 check "encoder changed the note" '! same_body "$F/00-before-encoder.ppm" "$F/00-after-encoder.ppm"'
 check "reopened project shows the saved pattern" 'same_body "$F/02-before-save.ppm" "$F/08-reopened.ppm"'
+
+echo "== encoder big step: Ctrl+Q / Ctrl+A however Ctrl arrives"
+E="$OUT/big-step"
+mkdir -p "$E"
+run "$ROOT/tests/keys/encoder-big-step.keys" "$E" "$E/run.log" --window 1280x800
+check "Ctrl+A on the length: -10, Ctrl+Q: back" '! same_body "$E/start.ppm" "$E/len22.ppm" && same_body "$E/start.ppm" "$E/len32.ppm"'
+check "right Ctrl the same as left" 'same_body "$E/len22.ppm" "$E/len22-rctrl.ppm" && same_body "$E/start.ppm" "$E/len32-rctrl.ppm"'
+check "Ctrl known only from the event's modifiers (its own event lost)" \
+  'same_body "$E/len22.ppm" "$E/len22-flag.ppm" && same_body "$E/start.ppm" "$E/len32-flag.ppm" &&
+  same_body "$E/step11.ppm" "$E/step11-flag.ppm" && same_body "$E/start.ppm" "$E/step1-flag.ppm"'
+check "cursor: Ctrl+Q 1 -> 11, Ctrl+A back to 1" '! same_body "$E/start.ppm" "$E/step11.ppm" && same_body "$E/start.ppm" "$E/step1.ppm"'
+check "pads layer: Ctrl+Q/A still the encoder" 'same_body "$E/step11.ppm" "$E/step11-pads.ppm" && same_body "$E/start.ppm" "$E/step1-pads.ppm"'
+check "Ctrl pressed in the F12 menu and held after it: Ctrl+Q/A" \
+  'same_body "$E/step11.ppm" "$E/step11-menu.ppm" && same_body "$E/start.ppm" "$E/step1-menu.ppm"'
+check "big step scenario ran to the end" 'grep -q "encoder big step ok" "$E/run.log"'
 
 echo "== pad grid autohide ([pads] autohide = 1)"
 mkdir -p "$OUT/autohide" "$OUT/autohide-off"
