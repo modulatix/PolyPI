@@ -122,7 +122,8 @@ scripts/make_linux_run.sh x86_64          # → build/packages/PolyPI-<version>-
 ## Checks
 | What | How | Time |
 |---|---|---|
-| unit tests (platform, input, files, MIDI incl. the CoreMIDI backend, FT81x rendering) | `ctest --preset host` | seconds |
+| unit tests (platform, input, files, MIDI incl. the CoreMIDI backend, FT81x rendering, which sample lands in which slot) | `ctest --preset host` | seconds |
+| every stock demo project opened, each slot against its `samples/instrNN.wav` | `scripts/fill_sd.sh /tmp/c && build/host/bin/polypi_sample_order_test /tmp/c build/stock-sd` | ~1 min |
 | keyboard, overlays, F12 menu, Sample Editor while playing, every firmware screen stopped and playing (`tests/keys` scripts) | `scripts/keys_scenario.sh [--shots]` | ~2 min |
 | sound: rendering, recording, export, every demo | `scripts/audio_check.sh [--live] [--projects build/stock-sd]` | ~1–10 min |
 | MIDI: routes, clock, hot-plugging | `scripts/midi_check.sh` | ~1 min |

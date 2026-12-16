@@ -89,6 +89,16 @@ In order of preference:
 - FatFS semantics: paths from the card's root, case-insensitive names (on ext4 too), hidden = a leading dot or the
   `mkdir(1,…)` attribute, FF_FS_LOCK locking, a pool of 24 handles. PolyPI code reaches card files only through
   `FileSystem`, never POSIX directly.
+- **Directory order.** FAT lists a directory in its own order (creation order, freed entries reused); here a listing
+  is sorted by name, case-insensitive. The firmware never lets that order pick a slot or a sample: the Sample Loader
+  (`FileBrowser`, also the project and `.mod` browsers) sorts what it shows with `strcasecmp` and imports the selection
+  in that order ("s10" before "s2", as on the device), the synth and firmware lists sort with `compareStrings` (natural
+  order), a project's
+  instruments are bound by the number in their name (`N name.pti` or `NN name.pti`; the old layout:
+  `instrument_NN.mti` + `samples/instrNN.wav`), workspace files by index, `.mod`/`.it` samples by their index in the
+  file. Only corner cases can differ from a Tracker: two `.pti` files with the same slot number in one project (the
+  device loads the one first in FAT order, here the first by name) and a folder longer than a browser's list (256
+  entries: the device keeps the first ones in FAT order, here by name). `polypi_sample_order_test` checks it end to end.
 - `enableFastSeek`/`readSectorsAsync` (sample streaming): a virtual volume, one fragment per file; the core computes the LBAs.
 - Switching cards at run time — `fileSystemImpl().setRoot(path)` (main thread; a bad path → `false`, the old one stays).
   `update()` checks every 500 ms whether the directory vanished or came back and calls the core's mount callback, as on

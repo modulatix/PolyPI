@@ -20,6 +20,13 @@ polypi_test(polypi_fs_tests unit/FileSystemTests.cpp)
 add_test(NAME polypi_fs_tests COMMAND polypi_fs_tests)
 # polypi_project_test <card dir>: create, save and reopen a project with the firmware.
 polypi_test(polypi_project_test unit/ProjectTest.cpp)
+# polypi_sample_order_test <card dir> [stock card dir]: which sample lands in which slot (multi-file import,
+# a project copied out of order, the stock card's projects). ctest runs it on a fresh card, without a stock card.
+polypi_test(polypi_sample_order_test unit/SampleOrderTest.cpp)
+add_test(NAME polypi_sample_order_test
+         COMMAND sh -c "rm -rf \"$1\" && \"$2\" \"$1\" >/dev/null && \"$3\" \"$1\"" sh
+                 ${CMAKE_CURRENT_BINARY_DIR}/sample-order-card ${CMAKE_SOURCE_DIR}/scripts/fill_sd.sh
+                 $<TARGET_FILE:polypi_sample_order_test>)
 # polypi_audio_test <card dir> <out dir>: the audio pipeline with the firmware (scripts/audio_check.sh).
 polypi_test(polypi_audio_test unit/AudioTest.cpp)
 # polypi_midi_test --unit (ctest) or <card dir> <out dir> with the firmware (scripts/midi_check.sh).
