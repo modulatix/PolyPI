@@ -149,6 +149,8 @@ local stock card with `scripts/fill_sd.sh build/stock-sd`. The packages and the 
 - On the Mac run the timing checks (`audio_check`, `midi_check`, `plugins_check`) under `caffeinate -d` and on an idle
   machine: with the display asleep, or right after a parallel build, macOS slows background threads and the measurements
   (block rate, clock p95 < 1.5 ms, WAV length) can fail. Repeat a single failed measurement; investigate a steady one.
+  On battery in Low Power Mode (`pmset -g | grep lowpowermode`) the WAV device's timer wakes late and the block rate
+  stays ~1 % low (~341 instead of 344.5, "late wake-ups" in the log): run them on mains power.
 - `.keys` scripts: `tap/down/up/hold/repeat/caps/type/wait/shot/frame/log/quit`; `polypi --keys-script f --script-out dir`.
   The firmware's pop-ups depend on its state ("save changes?") — a script must pass with and without them. SDL's
   `offscreen` driver does not work on the Mac — a window is needed.
