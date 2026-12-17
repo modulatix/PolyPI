@@ -83,7 +83,9 @@ scripts/deploy_pi.sh --service --start            # build, copy, set up, start a
 2. copies to `~/polypi/` on the Pi: the program, `lib/libSDL3.so.0`, `polypi_uinput`, and `pi/` (the setup files from
    `packaging/`, the menu entry and its icon);
 3. copies the card to `~/PolyPI` — `build/stock-sd` if you unpacked the Polyend card there (`development.md`), else just
-   the system files from the firmware. It only adds and updates: projects made on the Pi are never deleted;
+   the system files from the firmware. It only adds and updates: projects made on the Pi are never deleted. The
+   firmware's own `System/` content is then laid over it, so a `build/stock-sd` filled for an older release does not
+   bring back an older `System/version.txt` ("SD /System/ content outdated" pop-up);
 4. runs `~/polypi/pi/setup_pi.sh` as root on the Pi: missing packages (`libgbm1 libegl1 libgles2 libgl1-mesa-dri
    libasound2t64`…), the groups `audio video render input`, the real-time limit for the audio group, per-board defaults in
    `~/.config/polypi/polypi.ini`, the application menu entry (where there is a desktop), and the service (`--service`) or

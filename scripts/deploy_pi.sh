@@ -7,7 +7,9 @@
 #     --arch      armhf (32-bit Raspberry Pi OS, Pi 2 and later; default) or arm64 (64-bit OS, Pi 3+)
 #     --sd DIR    card contents to copy into ~/PolyPI on the Pi (default build/stock-sd if it exists,
 #                 else build/sd-card from scripts/fill_sd.sh). Only adds and updates: projects made on
-#                 the Pi are never deleted. --no-sd skips it.
+#                 the Pi are never deleted. Then the firmware's own card content (tracker-ce/sd-card,
+#                 System/...) is laid over it as scripts/fill_sd.sh does, so the System/ content always
+#                 matches the binary even when DIR is an older snapshot. --no-sd skips both.
 #     --no-build  copy what is already built
 #     --service   install polypi.service: the tracker on tty1 at every boot (packaging/pi/setup_pi.sh)
 #     --start     (re)start the service now
@@ -100,6 +102,11 @@ if [ "$NO_SD" = 0 ]; then
   fi
   echo "== card $SD -> $HOST:PolyPI/"
   rsync -a --update --exclude .DS_Store --exclude '._*' "$SD/" "$HOST:PolyPI/"
+  # The firmware checks System/version.txt against its own version ("SD /System/ content outdated"): a
+  # snapshot like build/stock-sd keeps the System/ of the release it was filled from. The program
+  # deployed here has no sd-card/ next to it, so CardSeed cannot update the card on the Pi itself.
+  echo "== firmware card content -> $HOST:PolyPI/ (System content version $(cat "$ROOT/external/tracker-ce/sd-card/System/version.txt"))"
+  rsync -rt --exclude .gitkeep --exclude .DS_Store "$ROOT/external/tracker-ce/sd-card/" "$HOST:PolyPI/"
 fi
 
 if [ "$SETUP" = 1 ]; then
