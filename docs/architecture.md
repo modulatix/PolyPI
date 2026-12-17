@@ -16,6 +16,8 @@ a platform in place of the hardware, and what chips did on the device is done in
 ```
 
 ## The firmware: what matters
+- **Version:** the submodule is pinned to the upstream release `v1.1.1` (`767e39f`); `src/core/CMakeLists.txt` reads
+  the firmware's version from its `version.mk` (`PLUS_VER_*`). Moving to a newer release: `docs/development.md`.
 - **The hardware boundary** is `core/include/Platform.h` (Platform, SwitchGroup, Encoder, Timer, FileSystem, Midi…) and
   `core/include/DisplayDriver.h`. The upstream reference implementation is `platforms/imx/source/*Impl.cpp`, the entry
   point `platforms/imx/source/PlatformTrackerIMX.cpp`.

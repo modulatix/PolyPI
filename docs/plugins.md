@@ -14,7 +14,7 @@ parameter UI, the file browser) is untouched.
 
 | | Available | Unavailable (Cortex-M binary only) |
 |---|---|---|
-| Synths | **CHIP** (Chiptune, type id 8), **OXIDE** (Oxide, id 100 — dynamic, as on the hardware) — `synth-plugin-sdk/engines/*.cpp`; external engines on request (`POLYPI_EXTRA_SYNTHS`, below) | ACD, DIRT, FAT, PERC, VAP, WTFM (`synth/prebuilt/*.psyn`) |
+| Synths | **CHIP** (Chiptune, type id 8), **OXIDE** (Oxide, id 100 — dynamic, as on the hardware) — `synth-plugin-sdk/engines/*.cpp`; external engines on request (`POLYPI_EXTRA_SYNTHS`, below) | ACD, DIRT, FAT, PERC, PHZ, VAP, WTFM (`synth/prebuilt/*.psyn`) |
 | Sample Editor effects | all 11 of `editor-fx-sdk/effects/*.c`: Add Silence, Analog Kick Gen, Chiptune Voice Gen, Convolution Reverb, Sample Cross-Mod, Haas Effect, Multi-Mode Filter, Speech Gen, Stereo Delay, Stereo to Mono, Transient Shaper | third-party `.ptfx` (ARM code without sources) — the browser lists them as usual, loading says "Cannot load effect" |
 | Built-in Sample Editor effects (17, `core/effector/mtEffect*.cpp`) | all — ordinary core code | — |
 

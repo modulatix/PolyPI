@@ -119,6 +119,15 @@ scripts/make_linux_run.sh x86_64          # → build/packages/PolyPI-<version>-
 - Code, comments and documentation in English.
 - Nothing is pushed unless explicitly asked.
 
+## Moving to a newer firmware release
+The submodule follows upstream release tags (`gh release list --repo polyend/tracker-ce`), on a branch of its own:
+`git -C external/tracker-ce fetch --tags origin && git -C external/tracker-ce checkout <tag>`, then configure: a patch
+that no longer applies stops `scripts/prepare_tracker.sh`. Refresh it against `build/<preset>/tracker-src` keeping CRLF,
+drop it if upstream now has the fix, adapt `src/core/compat`, `src/core/support` and the source lists in
+`src/core/CMakeLists.txt`, build all three presets, run `ctest --preset host` and `scripts/layout_audit.py` (no plain-data
+record may differ), then the checks below. The firmware version comes from `version.mk` by itself. Update the pinned
+release in `architecture.md` and, for a new factory engine, the table in `plugins.md`.
+
 ## Checks
 | What | How | Time |
 |---|---|---|
