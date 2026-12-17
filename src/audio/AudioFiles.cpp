@@ -193,11 +193,12 @@ void WavDevice::run()
     {
         next += period;
         std::this_thread::sleep_until(next);
-        // A card consumes at a steady rate: if this thread woke late (timer slack, a busy host), it does
-        // not ask for the missed buffers back to back, it carries on from now. The file stays continuous;
-        // the test measures the render thread, not this thread's timer.
+        // A card consumes at a steady rate: a wake-up a little late (timer slack: macOS 27 wakes ~1.2 ms late
+        // as a rule) keeps the schedule, so the next one comes sooner and the rate stays exact. Only a wake-up
+        // more than half a period late gives up the missed time and carries on from now, so two requests never
+        // come back to back (the renderer would take them for a burst). The file stays continuous.
         const auto now = Clock::now();
-        if (now > next + period / 4)
+        if (now > next + period / 2)
         {
             next = now;
             lateWakes.fetch_add(1, std::memory_order_relaxed);
