@@ -213,6 +213,11 @@ card copy (`--audio-file`). Pictures: `docs/screenshots/pi400-*.png`.
 - Keys: `polypi_uinput` (a virtual USB keyboard on the Pi) + `scripts/pi_keys.py` on the Mac play the same
   `tests/keys/*.keys` scripts over SSH.
 - Screen and sound: an HDMI grabber on the Mac (`development.md` → "Test board"), `scripts/pi_check.sh [--shots]`.
+- **Without a screen connected:** `polypi --driver offscreen --window 1280x768 --keys-script f.keys --script-out DIR` draws
+  into memory (OpenGL ES, the real sound card), plays a key script and saves what the screen would show (`shot` in the
+  script; `src/frontend/KeyScript.h` has the commands). It needs neither the console nor the service stopped, so a new
+  build can be tried from any folder on a copy of the card, with a `[system] state_dir` of its own. Only the HDMI output
+  itself (KMSDRM) is not covered.
 - `polypi` started over SSH has no console of its own, so SDL cannot mute the console keyboard: keys of the virtual (or a
   real) keyboard also reach tty1 — on a desktop image, whose tty1 logs `pi` in by itself, a shell that runs them.
   `pi_check.sh` stops tty1's getty while it runs (and brings it or the service back); do the same for a manual test:
