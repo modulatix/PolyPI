@@ -129,7 +129,9 @@ std::string describe(SDL_AudioStream* stream)
 class SdlAudio::CaptureInput final : public AudioInputSource
 {
   public:
-    CaptureInput(SDL_AudioStream* s, int bufferFrames) : stream(s), slack(bufferFrames * 2 + 512) {}
+    CaptureInput(SDL_AudioStream* s, int bufferFrames) : stream(s) { fitPlayback(bufferFrames); }
+    // The playback device's buffer: the render thread reads the input in bursts of that size.
+    void fitPlayback(int bufferFrames) { slack = bufferFrames * 2 + 512; }
     int read(int16_t* out, int frames) override
     {
         const int bytesPerFrame = 4;
@@ -167,7 +169,7 @@ class SdlAudio::CaptureInput final : public AudioInputSource
 
   private:
     SDL_AudioStream* stream;
-    int slack;
+    int slack = 0;
     int threshold = 2 * AudioRenderer::kBlockFrames; // grows to the capture device's burst size
     bool primed = false;
 };
@@ -263,6 +265,18 @@ bool SdlAudio::open(AudioRenderer& r, const Options& o)
         PLOG_E(kTag, "no playback device matches '%s' (polypi --list-audio-devices)", o.device.c_str());
         return false;
     }
+    // The buffer for the output about to be opened (SDL reads the hint at every open).
+    const auto setPlaybackFrames = [&](const std::string& output) {
+        const int least = current != nullptr && std::strcmp(current, "alsa") == 0
+                            ? alsa::minBufferFrames(output, alsa::listCards())
+                            : 0;
+        deviceFrames = std::max(o.bufferFrames, least);
+        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(deviceFrames).c_str());
+        if (deviceFrames != o.bufferFrames)
+            PLOG_I(kTag, "the 3.5 mm output needs a bigger buffer: %d frames instead of %d", deviceFrames, o.bufferFrames);
+    };
+    const char* outName = out == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK ? nullptr : SDL_GetAudioDeviceName(out);
+    setPlaybackFrames(outName != nullptr ? outName : outPcm);
     // A card by name may still be held for a moment by the desktop's sound server (PipeWire closes an idle
     // card after ~5 s): switching from the desktop to the console found HDMI "Device or resource busy".
     const uint64_t busySince = SDL_GetTicks();
@@ -294,6 +308,7 @@ bool SdlAudio::open(AudioRenderer& r, const Options& o)
             else
                 SDL_SetHint(SDL_HINT_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE, next.c_str());
             outPcm = next;
+            setPlaybackFrames(outPcm);
             playback = SDL_OpenAudioDeviceStream(out, &spec, playbackCallback, this);
         }
     }
@@ -302,6 +317,8 @@ bool SdlAudio::open(AudioRenderer& r, const Options& o)
         PLOG_E(kTag, "cannot open the playback device: %s", SDL_GetError());
         return false;
     }
+    if (captureInput != nullptr)
+        captureInput->fitPlayback(deviceFrames);
     PLOG_I(kTag, "output: SDL %s, %s%s%s", SDL_GetCurrentAudioDriver(), describe(playback).c_str(),
            outPcm.empty() ? "" : ", ALSA PCM ", outPcm.c_str());
 

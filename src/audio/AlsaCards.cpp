@@ -166,6 +166,31 @@ std::string resolvePcm(const std::string& value, const std::vector<Card>& cards,
     return fail("not an ALSA alias");
 }
 
+int minBufferFrames(const std::string& output, const std::vector<Card>& cards)
+{
+    // Measured on a Pi 2: 512 plays 12-15 % slow with ~14 ALSA underruns a second, 640-752 up to 3 % slow without any,
+    // 768 and up exactly. Under load the card now and then takes two steps at once (978 frames at most): 896 still
+    // underran about once a minute or two, 1152 (whole blocks of 128) never.
+    constexpr int kHeadphonesFrames = 1152;
+    const std::string out = lower(output);
+    // "hw:0", "plughw:0,0" name the card by number, "plughw:CARD=Headphones,DEV=0" by id
+    const size_t colon = out.find(':');
+    const std::string args = colon == std::string::npos ? "" : out.substr(colon + 1);
+    const std::string first = args.substr(0, args.find(','));
+    for (const Card& c : cards)
+    {
+        if (!c.headphones)
+            continue;
+        const std::string id = lower(c.id), index = std::to_string(c.index), name = lower(c.name);
+        const bool isDefault = out.empty() || out == "default";
+        const bool byPcm = first == id || first == index || first == "card=" + id || first == "card=" + index;
+        const bool bySdlName = !name.empty() && out.rfind(name, 0) == 0;
+        if (isDefault ? c.index == 0 : byPcm || bySdlName)
+            return kHeadphonesFrames;
+    }
+    return 0;
+}
+
 std::vector<std::string> menuChoices(const std::vector<Card>& cards, bool capture)
 {
     std::vector<std::string> out;

@@ -405,9 +405,10 @@ class SoundPage : public menu::Page
             if (a.driver == "sdl")
                 s += std::string(" (") + (SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "?") + "), " +
                      (a.device.empty() ? "default device" : a.device);
+            const int frames = a.deviceBuffer > 0 ? a.deviceBuffer : a.buffer;
             char ms[32];
-            std::snprintf(ms, sizeof(ms), "%.1f", 1000.0 * a.buffer / 44100.0);
-            return s + ", buffer " + std::to_string(a.buffer) + " (" + ms + " ms)";
+            std::snprintf(ms, sizeof(ms), "%.1f", 1000.0 * frames / 44100.0);
+            return s + ", buffer " + std::to_string(frames) + " (" + ms + " ms)";
         });
         heading("Settings (applied after a restart)");
         if (ctx.audio.desktop)
@@ -427,7 +428,7 @@ class SoundPage : public menu::Page
           [this] { return indexOf(bufferOptions(), std::to_string(savedBuffer())); },
           [this](int i) { save(*menuOf, ctx.config, "audio", "buffer", bufferOptions()[i]); })
           .withNote([this] { return savedBuffer() != ctx.audio.buffer ? kRestart : ""; })
-          .withHelp("Frames per device period: smaller = less latency, more risk of dropouts");
+          .withHelp("Frames per device period: smaller = less latency, more dropouts (jack: at least 1152)");
     }
 
   private:

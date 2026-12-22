@@ -41,6 +41,12 @@ bool isAlias(const std::string& value);
 //   alsa:<pcm>     <pcm> as written (any ALSA PCM, e.g. a dmix or a custom one from ~/.asoundrc)
 std::string resolvePcm(const std::string& value, const std::vector<Card>& cards, std::string* why = nullptr);
 
+// The smallest device buffer (frames, SDL's one period of two) the card behind an output plays cleanly with, 0 if any
+// will do. output: an ALSA PCM name ("" = ALSA's default device, card 0) or a device name from SDL's list. Only the
+// Pi's 3.5 mm output needs one: the VideoCore takes the sound in steps of 10 ms, sometimes two at once, and plays gaps
+// when it finds too little queued (docs/audio.md).
+int minBufferFrames(const std::string& output, const std::vector<Card>& cards);
+
 // Choices offered in the port menu for this machine's cards: the aliases that resolve, then card:<id>.
 std::vector<std::string> menuChoices(const std::vector<Card>& cards, bool capture);
 

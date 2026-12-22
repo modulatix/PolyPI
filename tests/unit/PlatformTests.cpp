@@ -377,6 +377,33 @@ void testAlsaHdmiPorts()
     CHECK(std::find(choices.begin(), choices.end(), "hdmi2") != choices.end());
 }
 
+// The Pi's 3.5 mm output needs a big buffer, however it is named; other cards take any.
+void testAlsaMinBuffer()
+{
+    namespace alsa = polypi::alsa;
+    const std::string root = tempDir(), proc = root + "/asound";
+    ::mkdir(proc.c_str(), 0777);
+    const std::string jack = "[Headphones     ]: bcm2835_headpho - bcm2835 Headphones\n                      bcm2835 Headphones\n";
+    const std::string hdmi = "[vc4hdmi        ]: vc4-hdmi - vc4-hdmi\n                      vc4-hdmi\n";
+    writeFile(proc + "/cards", " 0 " + jack + " 1 " + hdmi);
+    auto cards = alsa::listCards(proc, root + "/no-drm");
+    CHECK_EQ(cards.size(), size_t(2));
+    CHECK_EQ(alsa::minBufferFrames(alsa::resolvePcm("jack", cards), cards), 1152);
+    CHECK_EQ(alsa::minBufferFrames(alsa::resolvePcm("card:0", cards), cards), 1152);
+    for (const char* output : { "", "default", "hw:0", "plughw:0,0", "hw:Headphones", "default:CARD=Headphones",
+                                "bcm2835 Headphones:bcm2835 Headphones" })
+        CHECK_EQ(alsa::minBufferFrames(output, cards), 1152);
+    for (const char* output : { "hw:1", "plughw:1,0", "vc4-hdmi:MAI PCM i2s-hifi-0", "myplug" })
+        CHECK_EQ(alsa::minBufferFrames(output, cards), 0);
+    CHECK_EQ(alsa::minBufferFrames(alsa::resolvePcm("hdmi", cards), cards), 0);
+    // ALSA's default device is card 0: here HDMI.
+    writeFile(proc + "/cards", " 0 " + hdmi + " 1 " + jack);
+    cards = alsa::listCards(proc, root + "/no-drm");
+    CHECK_EQ(alsa::minBufferFrames("", cards), 0);
+    CHECK_EQ(alsa::minBufferFrames("hw:1", cards), 1152);
+    CHECK_EQ(alsa::minBufferFrames("", {}), 0);
+}
+
 } // namespace
 
 int main()
@@ -390,6 +417,7 @@ int main()
     testTimer();
     testAudioInterrupt();
     testAlsaHdmiPorts();
+    testAlsaMinBuffer();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

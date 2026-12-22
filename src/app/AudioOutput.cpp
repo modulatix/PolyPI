@@ -29,9 +29,12 @@ bool AudioOutput::start(Tracker* tracker, PlatformImpl* platform, Options o)
             sdlAudio.shutdown();
             kind_ = "null";
         }
+        if (kind_ == "sdl")
+            o.render.bufferFrames = sdlAudio.playbackFrames(); // the card may need more than the setting
     }
     if (kind_ == "sdl" || kind_ == "wav")
     {
+        bufferFrames_ = o.render.bufferFrames;
         renderer.start(tracker, platform, o.render);
         PLOG_I(kTag, "audio: 44100 Hz, buffer %d frames, %d frames queued (%.1f ms), render thread %s",
                o.render.bufferFrames, renderer.ringTargetFrames(),
