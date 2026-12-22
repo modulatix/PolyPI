@@ -1,5 +1,6 @@
 // Tests of the PolyPI platform pieces that do not need the firmware running.
 #include "audio/AlsaCards.h"
+#include "audio/QueueTarget.h"
 #include "platform/ConfigManagerImpl.h"
 #include "platform/CrcCalculatorImpl.h"
 #include "platform/HardwareGlue.h"
@@ -404,6 +405,75 @@ void testAlsaMinBuffer()
     CHECK_EQ(alsa::minBufferFrames("", {}), 0);
 }
 
+// The sound queue follows what the card asks for in one go: up at once, down when a burst does not come again.
+void testQueueTarget()
+{
+    constexpr int64_t ms = 1'000'000;
+    polypi::QueueTarget q;
+    int64_t t = 1000 * ms;
+    // Requests of `frames` (in parts, as SdlAudio pulls them) every `periodMs` for `seconds`; how often the queue grew.
+    auto run = [&](std::initializer_list<int> parts, double periodMs, double seconds) {
+        int grew = 0;
+        for (const int64_t end = t + int64_t(seconds * 1e9); t < end; t += int64_t(periodMs * 1e6))
+        {
+            int i = 0;
+            for (int frames : parts)
+                grew += q.request(frames, t + 100'000 * i++) ? 1 : 0;
+        }
+        return grew;
+    };
+
+    // ALSA: SDL fills both periods at the start, then asks for one at a time.
+    q.reset(512);
+    CHECK_EQ(q.frames(), 640);
+    CHECK_EQ(run({ 512, 512 }, 11.6, 0.01), 1);
+    CHECK_EQ(q.frames(), 1152);
+    CHECK_EQ(run({ 512 }, 11.6, 1.9), 0);
+    CHECK_EQ(q.frames(), 1152);
+    CHECK_EQ(run({ 512 }, 11.6, 0.3), 0);
+    CHECK_EQ(q.frames(), 640);
+    CHECK_EQ(run({ 512 }, 11.6, 60), 0);
+    CHECK_EQ(q.frames(), 640);
+    CHECK_EQ(q.burst(), 512);
+    // An underrun of the card (both periods again): up at once, down again only after four times as long.
+    CHECK_EQ(run({ 512, 512 }, 11.6, 0.01), 1);
+    CHECK_EQ(q.frames(), 1152);
+    CHECK_EQ(run({ 512 }, 11.6, 7.8), 0);
+    CHECK_EQ(q.frames(), 1152);
+    CHECK_EQ(run({ 512 }, 11.6, 0.5), 0);
+    CHECK_EQ(q.frames(), 640);
+
+    // The Pi's 3.5 mm output: 1152 frames come as 1024 + 128.
+    q.reset(1152);
+    run({ 1024, 128, 1024, 128 }, 26.1, 0.02);
+    CHECK_EQ(q.frames(), 2432);
+    CHECK_EQ(run({ 1024, 128 }, 26.1, 3), 0);
+    CHECK_EQ(q.frames(), 1280);
+    CHECK_EQ(q.burst(), 1152);
+
+    // CoreAudio at 48 kHz: two requests in a row all the time - it never goes down.
+    q.reset(256);
+    CHECK_EQ(run({ 256, 256 }, 11.6, 60), 1);
+    CHECK_EQ(q.frames(), 640);
+
+    // A card that bursts every 5 s: a wrong step down costs a gap, so they get rare (2, 8, 32... s).
+    q.reset(256);
+    int grew = 0;
+    for (int i = 0; i < 120; ++i)
+        grew += run({ 256, 256 }, 5.8, 0.005) + run({ 256 }, 5.8, 5);
+    CHECK_EQ(grew, 2);
+    CHECK_EQ(q.frames(), 640);
+
+    // A very small buffer keeps two blocks to spare after a burst; the biggest one fits the ring.
+    q.reset(128);
+    run({ 128, 128 }, 2.9, 0.002);
+    run({ 128 }, 2.9, 5);
+    CHECK_EQ(q.frames(), 384);
+    q.reset(4096);
+    run({ 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024 }, 92.9, 1);
+    CHECK_EQ(q.frames(), polypi::QueueTarget::kMost);
+}
+
 } // namespace
 
 int main()
@@ -418,6 +488,7 @@ int main()
     testAudioInterrupt();
     testAlsaHdmiPorts();
     testAlsaMinBuffer();
+    testQueueTarget();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

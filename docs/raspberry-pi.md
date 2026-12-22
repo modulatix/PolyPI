@@ -170,7 +170,7 @@ governor: `/etc/default/polypi` (`POLYPI_ARGS`, `POLYPI_GOVERNOR`).
 | Key | Pi 2 / Zero 2 | Pi 4 / 400 / CM4 | Pi 3, 5 | Why |
 |---|---|---|---|---|
 | `[audio] device` | `hdmi` | `hdmi` | `hdmi` | an HDMI screen is the main use case |
-| `[audio] buffer` | 512 | 128 | 256 | through HDMI; at 256 the Pi 2 has occasional xruns (512 = 26 ms queued); the Pi 400 plays at 128 without one (8.7 ms queued instead of 14.5); Pi 3/5 not measured |
+| `[audio] buffer` | 512 | 128 | 256 | through HDMI; at 256 the Pi 2 has occasional xruns (512 = 26 ms queued); the Pi 400 plays at 128 without one (11.6 ms queued instead of 14.5); Pi 3/5 not measured |
 | `[video] render_threads` | 4 | 4 | 4 | a frame drops from 21 to 11 ms on the Pi 2, from 11.6 to 5.3 ms (the heaviest scene) on the Pi 400 |
 | CPU governor | `performance` | `performance` | `performance` | no frequency jumps under audio peaks (console only) |
 
@@ -194,7 +194,7 @@ card copy (`--audio-file`). Pictures: `docs/screenshots/pi400-*.png`.
 - **Audio load** (the render thread's share of real time): the 21 stock demos 30 s each (`polypi_audio_test --projects`)
   average 1.1–2.3 %, peaks up to 8 %, no underruns; the CHIP synth live 1.7 % / 8.6 %; the 11 Sample Editor effects and
   OXIDE (`polypi_plugins_test` on the board) pass. A demo song for 4 minutes at a 128-frame buffer with screens, the F12
-  menu and help switching every second: no underrun, no xrun (`device burst 256`: vc4-hdmi takes two periods at a time).
+  menu and help switching every second: no underrun, no xrun (`device burst 256`: SDL fills both ALSA periods at the start, `audio.md`).
 - **Screen** (`ft81x_bench`, ms per frame, 1 → 4 threads): pattern 3.0 → 2.3, blending 9.3 → 5.1, bitmaps 11.6 → 5.3.
   In the tracker: the emulator 2.3 ms on average (max 3–6), presenting 4.6 ms.
 - **Desktop** (`--desktop`: labwc, PipeWire): lightdm logs in, labwc starts PolyPI from XDG autostart as a 1600x960

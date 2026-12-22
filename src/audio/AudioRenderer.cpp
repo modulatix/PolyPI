@@ -54,12 +54,6 @@ bool pinThread(pthread_t t, int core)
     return pthread_setaffinity_np(t, sizeof(set), &set) == 0;
 }
 #endif
-
-int targetFor(int requestFrames)
-{
-    constexpr int b = AudioRenderer::kBlockFrames;
-    return (requestFrames + b - 1) / b * b + b;
-}
 } // namespace
 
 int64_t audioNowNs()
@@ -80,7 +74,7 @@ bool AudioRenderer::start(Tracker* t, PlatformImpl* p, const Options& o)
     options.bufferFrames = std::clamp(options.bufferFrames, 32, 4096);
     // Keep the device buffer plus one block ready: after the device takes a buffer, the render thread
     // has a whole block period of slack before the ring runs dry.
-    target = targetFor(options.bufferFrames);
+    target.reset(options.bufferFrames);
     currentGain = platform->isAudioOutEnabled() ? platform->codecImpl().outputGain() : 0.0f;
 #if defined(__linux__)
     if (options.pinCore >= 0 && !pinThread(pthread_self(), options.pinCore))
@@ -92,7 +86,7 @@ bool AudioRenderer::start(Tracker* t, PlatformImpl* p, const Options& o)
 
     // Prime the ring before the device starts pulling (the firmware may hold audio off: don't wait long).
     const int64_t deadline = audioNowNs() + 500'000'000;
-    while (static_cast<int>(writePos.load() - readPos.load()) < target.load() && audioNowNs() < deadline)
+    while (static_cast<int>(writePos.load() - readPos.load()) < target.frames() && audioNowNs() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     return true;
 }
@@ -174,7 +168,7 @@ void AudioRenderer::run()
         const uint32_t seen = wake.load(std::memory_order_acquire);
         while (isRunning.load(std::memory_order_relaxed) &&
                static_cast<int>(writePos.load(std::memory_order_relaxed) - readPos.load(std::memory_order_acquire)) <
-                 target.load(std::memory_order_relaxed))
+                 target.frames())
             renderBlock();
         if (!isRunning.load(std::memory_order_relaxed))
             break;
@@ -284,21 +278,8 @@ void AudioRenderer::outputStage(const int16_t* l, const int16_t* r, const int16_
 
 void AudioRenderer::pull(int16_t* out, int frames)
 {
-    // The device may ask for more than its nominal buffer in one go (CoreAudio at 48 kHz: two requests
-    // of 256 frames back to back every 10.7 ms): keep a whole burst ready from then on.
     const int64_t now = audioNowNs();
-    burst = now - lastPullNs < 2'000'000 ? burst + frames : frames;
-    lastPullNs = now;
-    bool adapting = false;
-    if (burst > maxPull.load(std::memory_order_relaxed))
-    {
-        maxPull.store(burst, std::memory_order_relaxed);
-        if (targetFor(burst) > target.load(std::memory_order_relaxed))
-        {
-            target.store(targetFor(burst), std::memory_order_relaxed);
-            adapting = true;
-        }
-    }
+    const bool adapting = target.request(frames, now);
     const uint32_t r = readPos.load(std::memory_order_relaxed);
     const uint32_t w = writePos.load(std::memory_order_acquire);
     const int n = std::min(frames, static_cast<int>(w - r));
@@ -308,6 +289,8 @@ void AudioRenderer::pull(int16_t* out, int frames)
     if (first < n)
         std::memcpy(out + first * 2, &ring[0], (n - first) * 2 * sizeof(int16_t));
     readPos.store(r + n, std::memory_order_release);
+    if (const int spare = static_cast<int>(w - r) - n; spare < minSpare.load(std::memory_order_relaxed))
+        minSpare.store(spare, std::memory_order_relaxed);
 
     if (n < frames)
     {
@@ -343,6 +326,7 @@ AudioStats AudioRenderer::snapshot()
     s.adaptFrames = adaptFrames.load();
     s.inputShortBlocks = inputShortBlocks.load();
     s.ringFrames = static_cast<int>(writePos.load() - readPos.load());
+    s.minSpareFrames = std::min(minSpare.exchange(kRingFrames), s.ringFrames);
     return s;
 }
 
@@ -359,16 +343,16 @@ std::string AudioRenderer::statusLine()
     Profiler::AudioProcessorUsage fw{};
     if (s.blocks > 0)
         Profiler::getInstance()->getAudioProcessingUsagePercent(fw, true);
-    char buf[320];
+    char buf[400];
     std::snprintf(buf, sizeof(buf),
                   "audio: %llu blocks, load avg %.1f%% max %.1f%% (firmware meter avg %d%% peak %d%%), "
-                  "underruns %llu (+%llu), held by firmware %.2f s (+%.2f), max lock wait %.2f ms, ring %d/%d, "
+                  "underruns %llu (+%llu), held by firmware %.2f s (+%.2f), max lock wait %.2f ms, ring %d/%d spare %d, "
                   "device burst %d frames, input short blocks %llu",
                   static_cast<unsigned long long>(s.blocks), avgLoad, maxLoad, fw.average, fw.tempMaximum,
                   static_cast<unsigned long long>(s.underruns),
                   static_cast<unsigned long long>(s.underruns - lastUnderruns),
                   double(s.heldFrames) / kSampleRate, double(s.heldFrames - lastHeld) / kSampleRate,
-                  s.maxLockWaitUs / 1000.0, s.ringFrames, target.load(), maxPull.load(),
+                  s.maxLockWaitUs / 1000.0, s.ringFrames, target.frames(), s.minSpareFrames, target.burst(),
                   static_cast<unsigned long long>(s.inputShortBlocks));
     lastBlocks = s.blocks;
     lastRenderUs = s.renderUsTotal;

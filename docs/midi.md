@@ -31,7 +31,10 @@ page") and kept in the `[midi]` section of `polypi.ini`. The firmware core is un
   notes and clock at render time. The router sends each event when its block is heard (`MidiTime.h`: the block's lead is
   published by `AudioRenderer`); a clock pulse goes out exactly at the time the core scheduled through
   `Timer::scheduleMidiClockUs` (`TimerImpl` stamps the event with the planned time even if the pulse fired early, pre-empted
-  by the next block). A separate real-time thread sends (Linux `SCHED_FIFO` 72, Mac — Mach time-constraint).
+  by the next block). The lead counts the ring as it is and one device buffer. On ALSA the card still holds the rest of the
+  period before when it asks for the next one, and that is not counted: MIDI leaves earlier than the sound by it (the Pi 2's
+  3.5 mm output: 817 frames on average, 18.5 ms, from 310 to 1146). A separate real-time thread sends (Linux `SCHED_FIFO` 72,
+  Mac — Mach time-constraint).
   `[midi] align_to_audio = off` sends at once.
 - **Devices.** The backend lists the ports and reports hot-plugging. The stable id is the name plus where the device is:
   `client:port@usb-<USB path>` (ALSA) or `name@cm-<unique id>` (CoreMIDI, which keeps a device's unique id across

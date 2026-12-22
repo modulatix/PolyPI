@@ -1,7 +1,7 @@
 # Sound in PolyPI
 
 How the Polyend Tracker CE firmware gets and gives sound in the port, why the threading is built this way, and how to
-check it. Code: `src/audio/AudioRenderer.*` (render thread and ring), `src/frontend/SdlAudio.*` (the sound card through
+check it. Code: `src/audio/AudioRenderer.*` (render thread and ring), `src/audio/QueueTarget.h` (how full the ring is kept), `src/frontend/SdlAudio.*` (the sound card through
 SDL3), `src/audio/AudioFiles.*` (the WAV "card" and file input), `src/platform/Sgtl5000Impl.*` (the codec),
 `src/core/support/InterruptLock.cpp` and `src/core/compat/polypi_irq.h` (critical sections); checks —
 `tests/unit/AudioTest.cpp`, `scripts/audio_check.sh`.
@@ -26,6 +26,15 @@ SDL3), `src/audio/AudioFiles.*` (the WAV "card" and file input), `src/platform/S
   delays the render thread, and the ring (the device buffer rounded up to 128, plus one block) absorbs it. With the default
   256-frame buffer the ring holds 384; if the device takes frames in bursts (CoreAudio at 48 kHz: two requests of 256 in a
   row every 10.7 ms), the ring's target grows by itself to burst + block (640 on the Mac, ≈ 14.5 ms + the device buffer).
+- The target goes back down when no burst that big came again for 2 s (`QueueTarget`). SDL fills both periods of an empty ALSA
+  buffer at the start, and that says nothing about the card: up to 0.2.0 the ring stayed at two periods + block for the whole
+  run. Measured on a Pi 2 with a demo song through the 3.5 mm output (buffer 1152): the ring was kept at 2432 frames and 1280 of
+  them were never needed (`spare`); now it is 1280, 26 ms less latency, full again before every request and without an underrun in
+  2 minutes. At a buffer of 512 it is 640 instead of 1152 (11.6 ms less; computed, not measured through HDMI). It does not go
+  below 384 after a burst, so a buffer of 128 keeps the queue it was tested with on the Pi 400.
+- After an underrun of the card SDL fills both periods again: the second one finds the ring short and gets up to a period of
+  silence (counted in `underruns`), the ring grows at once and goes back after 8 s, then 32 s and so on, four times longer
+  each time it proved wrong.
 - A card that does not run at 44100 (HDMI on a Pi is often 48 kHz) is resampled by SDL; PolyPI always produces 44100 Hz,
   int16, stereo.
 - `--audio` modes: `sdl` (default), `wav` (the file `--audio-file` at the card's pace — the same pipeline, for tests without
@@ -143,7 +152,7 @@ counter in the log grows only while warming up.
 Every 10 s (and on exit):
 ```
 audio: 6894 blocks, load avg 0.6% max 6.2% (firmware meter avg 0% peak 5%), underruns 0 (+0),
-held by firmware 0.00 s (+0.00), max lock wait 0.22 ms, ring 640/640, device burst 512 frames
+held by firmware 0.00 s (+0.00), max lock wait 0.22 ms, ring 640/640 spare 128, device burst 512 frames
 ```
 - `load` — block time (input + `updateAudioBuffers`) against the 2.9 ms budget, average over 10 s and maximum;
   `firmware meter` — the firmware's own meter (`AUDIO_PERFORMANCE_INFO_ENABLED`, `Profiler`; the same one shows in
@@ -151,6 +160,9 @@ held by firmware 0.00 s (+0.00), max lock wait 0.22 ms, ring 640/640, device bur
 - `underruns` — how many times the card got no frames (the line turns into a warning when there were new ones in 10 s);
   `held by firmware` — silence while the firmware itself kept the sound off (project load).
 - `max lock wait` — the longest wait for a critical section of the main thread.
+- `ring` — frames queued now / kept queued, `spare` — the least left after a request of the card since the last line: much more
+  than a block means the queue is longer than it has to be, 0 that it ran dry. `device burst` — the most the card asked for in
+  one go lately.
 - At start: the device, its real rate and buffer, the latency, the render thread's priority.
 
 ## Priority on a Raspberry Pi
