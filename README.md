@@ -115,6 +115,12 @@ runs on the macOS version it was built on and later; `scripts/make_macos_package
 Apple Silicon and Intel, [docs/development.md](docs/development.md#packages)). USB MIDI devices work through CoreMIDI,
 and DAWs see a "PolyPI" MIDI port.
 
+## Your own synths
+Synths are files on the card (`System/Synths`), as on the hardware, and you can add your own without rebuilding PolyPI:
+take the sources you would build a `.psyn` from, build them with the tool that comes with every package
+(`polypi-build-plugin` on a Pi) and copy the file to the card. Sample Editor effects work the same way
+(`System/Effects`). How: [sdk/README.md](sdk/README.md).
+
 ## Developing on the Mac
 ```sh
 cmake --preset host && cmake --build --preset host && ctest --preset host
@@ -127,8 +133,9 @@ Presets: `host` (this Mac), `rpi-armhf` (Pi, 32-bit OS), `rpi-arm64` (Pi, 64-bit
 ## Repository layout
 | Path | Contents |
 |---|---|
-| `src/` | PolyPI's code by subsystem: `core/` (building the firmware), `platform/`, `storage/`, `audio/`, `midi/`, `input/`, `config/`, `native/` (synths and effects), `ft81x/` (screen chip emulation), `frontend/` (SDL3, settings menu), `app/` |
+| `src/` | PolyPI's code by subsystem: `core/` (building the firmware), `platform/`, `storage/`, `audio/`, `midi/`, `input/`, `config/`, `plugins/` (loading synths and effects), `ft81x/` (screen chip emulation), `frontend/` (SDL3, settings menu), `app/` |
 | `tests/` | `unit/` (C++), `keys/` (keyboard scripts), `ft81x/` (render tests), `tools/` |
+| `sdk/` | the kit for people who write synths and effects for PolyPI ([guide](sdk/README.md)) |
 | `patches/` | changes to the Polyend sources, applied at build time |
 | `packaging/` | what is installed on the Pi (setup script, systemd service, example `polypi.ini`), the Debian package's files (`deb/`), the Linux PC installer (`linux/`) and the macOS app files (`Info.plist`, icon) |
 | `scripts/` | SDL3 and sysroot build, deploy to the Pi, packages (`make_deb.sh`, `make_linux_run.sh`, `make_macos_package.sh`), automated checks |

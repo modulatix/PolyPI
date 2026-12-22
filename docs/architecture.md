@@ -26,8 +26,8 @@ a platform in place of the hardware, and what chips did on the device is done in
   44100 Hz (44117.6 Hz is the first model, MK66, only), so tempo and pitch match the hardware with no correction.
 - **Screen:** an FT812 chip, 800×480. The UI (`core/libs/NewDisplay`, `core/libs/FT812`) writes display lists and
   coprocessor commands — `src/ft81x` executes them.
-- **Plugins:** the factory synths `synth/prebuilt/*.psyn` and the `.ptfx` effects are Cortex-M7 machine code and cannot
-  run on a Pi. Only `synth-plugin-sdk/engines/{chip,oxide}.cpp` and `editor-fx-sdk/effects/*.c` have sources — see `plugins.md`.
+- **Plugins:** on the device synths (`.psyn`) and Sample Editor effects (`.ptfx`) are files with Cortex-M7 machine code on
+  the card. PolyPI loads files too, but native ones built from the same SDK sources (`src/plugins`, `sdk/`) — see `plugins.md`.
 - **License:** MIT plus a ban on commercial hardware clones (`external/tracker-ce/LICENSE`, part 2). A personal, free port is fine.
 
 ## Building the firmware (`src/core`)
@@ -66,8 +66,8 @@ In order of preference:
 | 0004 64bit-static-asserts | table sizes for 64-bit pointers (sample browser, synth arena) |
 | 0005 hosted-os-runtime | no `mallinfo` / "allocate all memory" in the profiler, `memcpy` from `<string.h>`, `Clip16` without `ssat` |
 | 0006 clang-libcxx-compat | small clang/libc++ fixes (constants in `case`, `strchr`, `__fp16`, `enum_util.h`) |
-| 0007 native-synth-engines | the CHIP/OXIDE synths linked into the program instead of loading `.psyn` |
-| 0008 native-editor-effects | the Sample Editor effects linked in instead of loading `.ptfx` |
+| 0007 synth-plugin-files | PsynLoader takes its engines from the plugin files on the card (`src/plugins/SynthPlugins`) instead of `.psyn`; the SDK's C++ bridge without its bare-metal runtime |
+| 0008 effect-plugin-files | "Load Effect..." and PtfxLoader take the effects from plugin files (`src/plugins/EffectPlugins`) instead of `.ptfx` |
 | 0009 sample-editor-without-effect | the Sample Editor's `update()` skips its effect while there is none yet: opened for the first time behind the "stop the pattern?" / "sample too long" pop-up it read through a null pointer (SIGSEGV; the hardware has memory at address 0) |
 | 0010 text-box-without-text | a text box built with no text yet takes its length as 0 instead of `strlen(nullptr)`: Config's hint box is created empty and refreshed hidden when an item has no hint, so Config crashed as soon as it opened (SIGSEGV; the same address-0 read as 0009) |
 

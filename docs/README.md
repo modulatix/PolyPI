@@ -9,5 +9,6 @@
 | [keyboard.md](keyboard.md) | playing from the keyboard, the pads layer, the F12 menu, `[keys]` and `[pads]` settings |
 | [audio.md](audio.md) | sound: threads, synchronisation with the firmware, devices, recording, `[audio]` settings |
 | [midi.md](midi.md) | MIDI: devices, routing, clock, `[midi]` settings |
-| [plugins.md](plugins.md) | the CHIP/OXIDE synths and the Sample Editor effects without Cortex-M binaries |
+| [plugins.md](plugins.md) | synths and Sample Editor effects as files on the card: the file format, loading, what PolyPI comes with |
+| [../sdk/README.md](../sdk/README.md) | making synths and effects of your own |
 | [screenshots/](screenshots/) | `keys-*`, `menu-*`, `midi-*` — Mac (`scripts/keys_scenario.sh --shots`), `pi-*` — Pi through the grabber |

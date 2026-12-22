@@ -158,7 +158,7 @@ Pages (every change is written to `polypi.ini` at once, comments are kept):
 
 | Tab | What | When it applies |
 |---|---|---|
-| **SD card** | the current card and the value in `polypi.ini`; a folder browser (`Enter` — enter, `Backspace` — up), "Use this folder as the SD card" (with a confirmation), "New folder...", "Type a path..." (a missing path is offered to be created) | at once: "card out, another card in" (`FileSystem::setRoot`), the firmware re-reads the card; the project in memory stays. `[storage] root` (`~/...` for paths in the home directory). `--sd` still wins at the next start |
+| **SD card** | the current card and the value in `polypi.ini`; a folder browser (`Enter` — enter, `Backspace` — up), "Use this folder as the SD card" (with a confirmation), "New folder...", "Type a path..." (a missing path is offered to be created); "Read the card again": as if it was taken out and put back, for synths copied to it meanwhile (`plugins.md`) | at once: "card out, another card in" (`FileSystem::setRoot`), the firmware re-reads the card; the project in memory stays. `[storage] root` (`~/...` for paths in the home directory). `--sd` still wins at the next start |
 | **Screen** | `fit`, `filter`; `fullscreen` | `fit`/`filter` — at once; `fullscreen` — after a restart |
 | **Sound** | what runs now; output and input device (SDL's list), recording from the input, buffer | after a restart (marked "after restart" while the saved value differs from the running one) |
 | **Pads** | `overlay`, `opacity` (5–100 %), `autohide` (0–60 s) | at once |

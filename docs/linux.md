@@ -42,7 +42,7 @@ What goes where (as root, without `--install-dir`: `/opt/polypi`, `/usr/local/bi
 for every user):
 | Path | What |
 |---|---|
-| `~/.local/share/polypi/` | `polypi`, `libSDL3.so.0`, `sd-card/` (the firmware's card files), `polypi.svg`, `polypi.ini.example`, `README`, `licenses/`, `uninstall.sh`, `.polypi-install` (what was installed where) |
+| `~/.local/share/polypi/` | `polypi`, `libSDL3.so.0`, `plugins/` (PolyPI's synths and effects), `sdk/` (`build_plugin.sh`: synths of your own), `sd-card/` (the firmware's card files), `polypi.svg`, `polypi.ini.example`, `README`, `licenses/`, `uninstall.sh`, `.polypi-install` (what was installed where) |
 | `~/.local/bin/polypi` | a link to the program (most distributions have `~/.local/bin` in `PATH` once it exists: log in again) |
 | `~/.local/share/applications/polypi.desktop` | the menu entry (icon from the installation, `StartupWMClass=polypi`) |
 | `~/PolyPI` | the card (projects, samples): filled with the system files at the first start, never touched by the installer |

@@ -48,6 +48,8 @@ What it installs:
 |---|---|
 | `/usr/bin/polypi` → `/usr/lib/polypi/polypi` | the program; its own SDL 3.4 in `/usr/lib/polypi/libSDL3.so.0` (found through `RUNPATH=$ORIGIN`: Debian's SDL3 is older) |
 | `/usr/share/polypi/sd-card` | the firmware's card files: at every start PolyPI copies the missing or changed ones onto the card (`src/storage/CardSeed`); projects and samples are never touched |
+| `/usr/lib/polypi/plugins` | PolyPI's synths and effects: copied into the card's `System/Synths` and `System/Effects`; your own files there are never touched ([plugins.md](plugins.md)) |
+| `/usr/bin/polypi-build-plugin`, `/usr/share/polypi/sdk` | build synths and effects of your own ([sdk/README.md](../sdk/README.md); needs `g++`) |
 | `/usr/sbin/polypi-setup` | runs `/usr/lib/polypi/pi/setup_pi.sh` — the same script `deploy_pi.sh` uses, with the service files next to it |
 | `/usr/share/applications/polypi.desktop`, the `polypi` icon | the application menu entry (a desktop shows it at once) |
 | `/etc/default/polypi`, `/etc/security/limits.d/95-polypi.conf` | the service's options and the real-time limit of the `audio` group (conffiles) |

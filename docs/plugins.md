@@ -1,112 +1,135 @@
-# Synths and Sample Editor effects on a Pi
+# Synths and Sample Editor effects as files
 
-On the hardware the firmware loads Cortex-M7 machine code from the SD card:
+On the hardware synths and effects are files on the SD card with Cortex-M7 machine code:
 - synths — `/System/Synths/<CODE>.psyn` (`synth/source/synths/PsynLoader`: copies the image into SDRAM, relocates it, jumps
   to the Thumb entry point `psyn_plugin_entry`);
 - Sample Editor effects — `.ptfx` from `/System/Effects` ("Load Effect...", `core/effector/ptfx_loader`: the code goes into
   a buffer, `plugin_init/plugin_set_param/plugin_process_block` are called at offsets from the header).
 
-A Pi cannot run that code, so everything that has sources is compiled into the program and the firmware's loaders are
-redirected to it. The rest of the firmware's behaviour (metadata, voice sleep, sample slots, randomisation, the effects'
-parameter UI, the file browser) is untouched.
+PolyPI does the same with **plugin files** in the same two folders: native modules (an ELF shared object, a Mach-O bundle)
+built from the same SDK sources for the platform PolyPI runs on. Nobody has to rebuild PolyPI to add a synth: write it
+with Polyend's SDK, build the file, copy it to the card. **The author's guide is [`sdk/README.md`](../sdk/README.md)**;
+this page is about how it works. PolyPI does not run `.psyn` and `.ptfx` files, whoever made them.
 
-## What is available
+## What is there
 
-| | Available | Unavailable (Cortex-M binary only) |
+| | Comes with PolyPI | Not there |
 |---|---|---|
-| Synths | **CHIP** (Chiptune, type id 8), **OXIDE** (Oxide, id 100 — dynamic, as on the hardware) — `synth-plugin-sdk/engines/*.cpp`; external engines on request (`POLYPI_EXTRA_SYNTHS`, below) | ACD, DIRT, FAT, PERC, PHZ, VAP, WTFM (`synth/prebuilt/*.psyn`) |
-| Sample Editor effects | all 11 of `editor-fx-sdk/effects/*.c`: Add Silence, Analog Kick Gen, Chiptune Voice Gen, Convolution Reverb, Sample Cross-Mod, Haas Effect, Multi-Mode Filter, Speech Gen, Stereo Delay, Stereo to Mono, Transient Shaper | third-party `.ptfx` (ARM code without sources) — the browser lists them as usual, loading says "Cannot load effect" |
+| Synths | **CHIP** (Chiptune, type id 8), **OXIDE** (Oxide, id 100 — dynamic, as on the hardware): `synth-plugin-sdk/engines/*.cpp` | Polyend's own (ACD, DIRT, FAT, PERC, PHZ, VAP, WTFM): published only as `.psyn` |
+| Sample Editor effects | all 11 of `editor-fx-sdk/effects/*.c`: Add Silence, Analog Kick Gen, Chiptune Voice Gen, Convolution Reverb, Sample Cross-Mod, Haas Effect, Multi-Mode Filter, Speech Gen, Stereo Delay, Stereo to Mono, Transient Shaper | effects published only as `.ptfx` |
 | Built-in Sample Editor effects (17, `core/effector/mtEffect*.cpp`) | all — ordinary core code | — |
 
-The engine list in the UI (choosing a synth in the Instrument Editor) is exactly CHIP and OXIDE: the factory ones are not there.
+## A plugin file (`src/plugins/PluginFile`)
+`<CODE_NAME>.<platform>.synth` or `<source name>.<platform>.effect`; the platform is `armhf`, `arm64`, `x86_64`, `i686`
+or `macos` (arm64 and x86_64 in one module). A short text header (`head -20 CHIP.armhf.synth` shows it), then the module:
+```
+PolyPI plugin 1
+KIND = synth
+PLATFORM = armhf
+API = 1                  PSYN_API_VERSION of the SDK; 1 for effects
+CODE_NAME = CHIP         the psyn.conf keys; an effect has NAME, AUTHOR, FLAGS, SCRATCH from its PTFX_* comments
+...
+BUNDLED = 1              only in the files that come with PolyPI
+SIZE = 80934             of the module
+CKSUM = 1930511436       POSIX cksum of the file without this line
+                         an empty line, then the module
+```
+Why not a bare `.so`: the program must know the name, the platform and the voices without running code, and the system's
+loader crashes on a damaged library (a card pulled out while copying). The checksum catches that before it. The header
+is text so that a shell script can write it: an author needs a compiler and nothing else.
 
-## Synths: how it works
+A module exports one constant, `polypi_synth` or `polypi_effect` (`sdk/include/polypi_plugin.h`); `build_plugin.sh` adds
+the source file with it. It holds the size of the host's function table the module was built with: a module that knows
+more functions than this PolyPI has is refused. The interfaces themselves are Polyend's plain C ones (`PsynHostApi`,
+`PsynPluginApi`, the four functions of an effect), so the C++ libraries of the program and the module never meet: on
+Linux libstdc++ is linked into the module, everything but the constant is hidden.
 
-- `src/native/NativeSynths.cpp` — the registry: `{code, name, type id, voices, channels, flags, entry}` for CHIP and OXIDE
-  (the values are the `psyn_builder.py` arguments from `synth-plugin-sdk/Makefile`, so type ids and projects match the
-  hardware).
-- Patch 0007, `core/synth/Synth.cpp`: instead of the card folder `/System/Synths` the loader gets a virtual file system
-  (`makeNativeSynthsFileSystem`) with "stubs" `CHIP.psyn` / `OXIDE.psyn` (a real 128-byte `PsynHeader` + 8 bytes of empty
-  "code", no relocations). `.psyn` files on the user's card are ignored entirely.
-- Patch 0007, `PsynLoader.cpp`: instead of jumping into the loaded image — `polypi::nativePsynEntry(code_name)`; the
-  Cortex-M7 cache maintenance (writes to SCB registers) is skipped under `PLATFORM_RPI`.
-- The engines compile into `tracker_core` with the include paths and flags of `synth/` (`-ffast-math`) plus, as in the SDK
-  Makefile, `PRODUCT_WAVE` (selects the `CustomSynthVoice` variant with the 2-argument render; it affects only that template
-  and `FEATURE_SEQUENCER` in `PatchImpl`, which the engines do not include). Each engine's `psyn_plugin_entry` is renamed by
-  a define to `polypi_psyn_entry_<name>`.
-- Patch 0007, `synth-plugin-sdk/include/psyn/psyn_cpp_bridge.h`: under `PLATFORM_RPI` the bridge's bare-metal runtime is off
-  (its own `operator new/delete`, `malloc` wrappers into the plugin arena, newlib stubs, a copy of `Musicology`) — natively it
-  would replace the allocator of the whole program. The engines allocate from the ordinary heap; the `PsynLoader` arena
-  (1.9 MB) stays for the slots' WAV samples (`load_wav_file`).
-- Patch 0007, `util/3rdparty/enum_util.h`: clang spells an enumerator from an anonymous namespace as
+## Loading (`src/plugins/PluginModule`)
+- A module is never opened from the card itself: the card may be FAT or mounted `noexec`, and copying a new build over a
+  loaded library would pull its code from under the program. Linux: `memfd_create` + `dlopen("/proc/self/fd/N")`, nothing
+  is written. macOS: a copy in `~/Library/Caches/PolyPI/plugins` (the system checks every new library for 0.1–0.4 s, a
+  known one is there in 1 ms).
+- After an engine is unloaded (its image is evicted or its file replaced) the next load starts with fresh static data, as
+  on the hardware.
+- What cannot be used is skipped with one line in the log: another platform, another interface version, damage, a library
+  the system misses, a `.psyn`. The list of messages is in `sdk/README.md`. A plugin that loads runs with the program's
+  rights, and a bug in it can crash the program.
+
+### Synths (`SynthPlugins.cpp`, patch 0007)
+- `core/synth/Synth.cpp` gives PsynLoader a folder of our own instead of the card's `/System/Synths`. Each listing reads
+  the plugin files again, opens the usable ones and shows a `<CODE>.psyn` for each: a real 128-byte `PsynHeader` made from
+  the plugin file's header, and its size and checksum in place of the code.
+- `PsynLoader.cpp` calls `polypi::loadSynthPlugin(code_name)` instead of jumping into the image and
+  `unloadSynthPlugin` when it drops one. The rest is the firmware's: type ids in the order of the names (`0` in the file →
+  100, 101...), metadata, voice sleep, sample slots, randomise, eviction. Its rescan after a card change compares the
+  "code", so it finds new files and reloads replaced ones, also while a part plays them. F12 → *SD card* → *Read the card
+  again* does a card change without one.
+- `synth-plugin-sdk/include/psyn/psyn_cpp_bridge.h`: under `PLATFORM_RPI` the bridge's bare-metal runtime is off (its own
+  `operator new/delete`, `malloc` wrappers into the plugin arena, newlib stubs). C++ engines allocate from the ordinary
+  heap; the `PsynLoader` arena (1.9 MB) serves `slot_alloc` and the WAV files of `load_wav_file`.
+- `util/3rdparty/enum_util.h`: clang spells an enumerator from an anonymous namespace as
   `ns::(anonymous namespace)::E::k`, and the "name without `(`" check took it as invalid → `EnumMax` = −128 → engine
   parameter arrays of negative length. Under `PLATFORM_RPI` only a value that starts with `(` is invalid.
-- A new engine: its source in `POLYPI_PSYN_ENGINES` (`src/native/CMakeLists.txt`) + a line in `kEngines` (`NativeSynths.cpp`).
 
-### External engines (`POLYPI_EXTRA_SYNTHS`)
-Engines that live in projects of their own (and also build a `.psyn` for the hardware), such as
-PolyD (a Model D style monosynth), are linked in without changing PolyPI's sources:
-```bash
-cmake --preset host -DPOLYPI_EXTRA_SYNTHS="/path/to/PolyD;/path/to/Other"
-```
-- Each folder has a `psyn.conf`: `KEY = value` lines with the `psyn_builder.py` arguments in capitals
-  (`CODE_NAME`, `DISPLAY_NAME`, `PATCH_FOLDER`, `TYPE_ID_WAVE`, `TYPE_ID_PLAY_TRACKER`, `DEFAULT_VOICES`,
-  `MAX_VOICES`, `OUTPUT_CHANNELS`, `HAS_SAMPLE_SLOTS`, `SUPPORTS_IDLE_SLEEP`, `HAS_VOICE_TICK_IDLE`,
-  `HAS_RANDOMIZE_PATCH`), `SOURCES` and `INCLUDES` (paths relative to the folder, space-separated). The
-  same file can drive the project's own Makefile, so the stub header here and the real `.psyn` header agree.
-- CMake compiles the sources like the SDK engines (same includes plus the engine's `INCLUDES`, `PRODUCT_WAVE`, `-ffast-math`,
-  `psyn_plugin_entry` renamed to `polypi_psyn_entry_<code in lower case>`) and generates
-  `native_synths/native_synths_extra.inc`, which `NativeSynths.cpp` expands into `kEngines`. A code name
-  that is already linked is a configure error.
-- The stub folder lists all engines sorted by file name, as PsynLoader's scan of a card does; dynamic
-  type ids (`0`) are then given in that order (POLYD after OXIDE: 101).
-- `polypi_plugins_test` expects exactly the linked engines (`polypi::nativeSynthCodeNames()`) and plays
-  the test line on each external one too.
-- Release packages are built without external engines.
+### Effects (`EffectPlugins.cpp`, patch 0008)
+- "Load Effect..." lists `*.<platform>.effect`. `PtfxLoader::readHeader` and `loadPlugin` get a 472-byte `PtfxHeader` made
+  from the file and the module's `PLUGIN_PARAMS`, with the texts of list and text parameters in the code buffer, byte for
+  byte as `ptfx_builder.py` lays them out (the UI reads them there; `scripts/effect_header_check.py`), and the module's
+  functions instead of addresses in the buffer.
+- One effect is loaded at a time; if the next one cannot be, the one before stays.
 
-### Projects with unavailable synths
+## The files PolyPI comes with (`BundledPlugins.cpp`)
+They lie next to the program (`/usr/lib/polypi/plugins`, `PolyPI.app/Contents/Resources/plugins`, `~/polypi/plugins` of
+`deploy_pi.sh`, `build/<preset>/plugins`) and are copied to the card whenever one is mounted: files that are missing, older
+or damaged. A file of the same name without `BUNDLED = 1` is somebody's own build and stays. A deleted one comes back at
+the next start. The same step removes the code-less `<effect>.ptfx` files that PolyPI up to 0.2.0 put on the card.
+
+## Projects and synths that are not there
 In a project a synth part stores `synthType` — an **index** into the device's alphabetical engine list (on the Tracker+
 factory card — ACD, CHIP, DIRT, FAT, OXIDE, PERC, VAP, WTFM) — while the part's patch (`<project>/<n>.patch`, protobuf)
 holds the real type id. When loading, the firmware: index outside the list → default part settings; the patch's type not
-found → the part stays on the current engine, the patch is loaded or initialised (Init). Result on the Pi: a part saved on
-ACD/FAT/… plays on CHIP (first engine alphabetically) with the Init patch — no crash, but it does not sound as intended.
+found → the part stays on the current engine, the patch is loaded or initialised (Init). So a part saved on a synth that is
+not on the card (a factory one, or a file that was removed) plays on another engine (CHIP after a start) with the Init
+patch — no crash, but not the sound it had; with the file back it is right again if the project was not saved meanwhile.
 CHIP and OXIDE parts with a patch file come back exactly (the type comes from the patch); **without** a patch file the
 hardware index (CHIP = 1) means OXIDE here — the hardware behaves the same if some `.psyn` files are removed from its card.
+Without a single engine the firmware lists its silent stand-in, NONE.
+
+Type id `0` gives an engine a number by its place among the names, on the hardware too: a new synth `ABC` moves OXIDE from
+100 to 101 at the next start, and patches saved with 100 then mean ABC. A synth meant to stay should have an id of its own.
 
 The stock card's demo projects (21, `build/stock-sd`) are of the old format: `project.mt` of 1572 bytes (2324 now),
-version 2 patterns — saved before synths existed, they have no synth parts. All of them open and play. The case "a part on
-a factory engine" is checked with the test's own project: saved with CHIP, then the type id in its patch files is replaced
-by 1 (ACD) — it opens, the part becomes CHIP/Init, it plays.
+version 2 patterns — saved before synths existed, they have no synth parts. All of them open and play.
 
-## Effects: how it works
-
-- Each `editor-fx-sdk/effects/<id>.c` is wrapped (`src/native/effect_wrapper.c.in`, generated by CMake): its four exported
-  symbols get the prefix `polypi_fx_<id>_`; name/author/flags/scratch come from its `// PTFX_*` comments. A new effect is
-  just a new `.c` in that folder (glob).
-- `src/native/NativeEffects.cpp`: for each effect a code-less `.ptfx` is built — a 472-byte `PtfxHeader` and the parameter
-  string table (lists, default text), byte for byte in the layout of `ptfx_builder.py` (checked by
-  `scripts/ptfx_stub_check.py` with the same source parser Polyend uses).
-- `src/native/NativePlugins.cpp`: whenever the card is mounted (start, a folder change from the menu, re-insertion) these
-  files are written to `<card>/System/Effects/<id>.ptfx` (only if missing or different; the hook
-  `FileSystemImpl::setMountedHook` from `PlatformImpl::init`). "Load Effect..." sees them as ordinary plugins.
-- Patch 0008, `ptfx_loader.cpp`: `loadPlugin` reads the header and the "code" (= the string table; the UI takes list labels
-  from it) as usual, then, instead of addresses in the buffer, returns the effect's functions with the same `display_name`
-  (`polypi::resolveNativePtfx`). An unknown `.ptfx` → `false`. The cache/MPU register writes (`syncInstructionCache`,
-  `cleanInvalidateDCache` — a segfault on a Pi) are off under `PLATFORM_RPI`.
-- Why not `.so` + `dlopen`: a static build is simpler (no install paths, versions or `-fPIC`), and the effects have only four
-  symbols each; the name clash is solved with defines.
+## Building
+- `scripts/make_plugin_sdk.sh <dir>` puts the SDK together: `sdk/` (the build tool, its headers, the `psyn.conf` of CHIP,
+  OXIDE and the example) and from the patched firmware the SDK headers, engines, examples and effects. The build makes
+  `build/<preset>/sdk` with it and builds PolyPI's own plugins there with the same `build_plugin.sh` an author uses
+  (`src/plugins/CMakeLists.txt`, target `plugins`), so what the packages carry is what was used.
+- **`POLYPI_EXTRA_SYNTHS`** — folders with a `psyn.conf`, such as PolyD (a Model D style monosynth): built along with
+  PolyPI's own into `build/<preset>/plugins`, also with the cross toolchain of a Pi preset. Release packages are built
+  without it.
+  ```bash
+  cmake --preset rpi-armhf -DPOLYPI_EXTRA_SYNTHS="/path/to/PolyD;/path/to/Other"
+  cmake --build --preset rpi-armhf --target plugins
+  ```
+- Compiler flags: as the SDK's `Makefile` where they matter for the sound (`-ffast-math`, `PRODUCT_WAVE`), `-O2`, the CPU
+  baselines of the presets. `-ffast-math` is not given to the linker: it would switch the program's denormals off.
 
 ## Checks
 ```bash
-cmake --build --preset host --target polypi_plugins_test
+ctest --preset host -R plugin_file      # the format, damage, modules, the copies on the card
+ctest --preset host -R synth_files      # with the firmware: files that come, change, break and go; a project without its synth
 scripts/plugins_check.sh [--projects build/stock-sd]
 ```
-- `polypi_plugins_test <card> <out>`: the engine list = {CHIP 8, OXIDE 100}; notes on CHIP, OXIDE (built-in pad) and OXIDE
-  with a WAV in a slot through the sequencer into the WAV "card" (`AudioRenderer` + `WavDevice`) — not silent, not a single
-  full-scale sample; a project with synth parts rewritten to ACD (type id 1 in the patch files) opens and plays; every
-  `.ptfx` in `/System/Effects` loads as in "Load Effect...", with default parameters (file ones — a generated WAV, text ones —
-  the default text), processed by the Sample Editor engine (`mtEffect::processSelection`) — there is a result, it is not
-  silent and differs from the input (if the defaults are neutral — as with Transient Shaper — a second pass with parameters
-  at 75 % of their range). Each result's WAV goes to `<out>/fx-*.wav`, the synths' to `<out>/CHIP.wav` etc.
-- `--projects <card>`: every project of the card's `Projects` folder opens and plays; a table of the synth parts that have
-  notes, with the engine in `project.mt` and the one the part plays on now.
+- `polypi_synth_files_test`: a card with only unusable files (another platform and interface version, half a file, zeroes at
+  the end, a `.psyn`, noise, a module that is none) → no engine, one log line each; then SINE (`simple_sine.c`) is copied to
+  it, played, replaced while it plays, damaged, removed; a project saved with it opens after a restart without it.
+- `polypi_plugins_test <card> <out>`: the engine list = {CHIP 8, OXIDE 100} and those of `POLYPI_EXTRA_SYNTHS`; notes on each
+  and on OXIDE with a WAV in a slot through the sequencer into the WAV "card" — not silent, not a single full-scale sample; a
+  project with synth parts rewritten to ACD (type id 1) opens and plays; every effect loads as in "Load Effect..." and is
+  run over a test sample with default parameters (if they are neutral — as with Transient Shaper — a second pass at 75 % of
+  their range). Each result's WAV goes to `<out>/fx-*.wav`, the synths' to `<out>/CHIP.wav` etc.
+- `plugins_check.sh` runs it, builds SINE with the SDK, copies it to the card of a running `polypi` and has it read the card
+  again. `--projects <card>`: every project of the card's `Projects` folder opens and plays; a table of the synth parts that
+  have notes, with the engine in `project.mt` and the one the part plays on now.

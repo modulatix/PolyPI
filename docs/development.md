@@ -38,7 +38,8 @@ i686) use 64-bit file offsets (`_FILE_OFFSET_BITS=64`, `CMakeLists.txt`). The fi
 Tracker's ABI with `scripts/layout_audit.py` (all five builds configured; i686 aligns `long long`/`double` in structures
 to 4 bytes, unlike ARM: none of the file structures changes, `docs/architecture.md` → "64 bits").
 
-Programs land in `build/<preset>/bin`. Useful options: `--sd DIR` (the card), `--config FILE`,
+Programs land in `build/<preset>/bin`, PolyPI's own synths and effects in `build/<preset>/plugins` (the program finds them
+there and copies them to its card), the SDK they are built with in `build/<preset>/sdk` (`plugins.md`). Useful options: `--sd DIR` (the card), `--config FILE`,
 `--display ft81x --dump-frame f.ppm` (no window), `--audio wav --audio-file f.wav`, `--screenshot f.png`, `--seconds N`.
 
 ## The macOS app
@@ -70,32 +71,35 @@ scripts/make_linux_run.sh x86_64          # → build/packages/PolyPI-<version>-
 - `make_deb.sh <arch>` builds `polypi` for the Pi (sysroot and SDL3 from `build_sdl3.sh` when missing), lays out the
   package in `build/deb/<arch>/root` (`raspberry-pi.md` → "Installing the package") and runs `dpkg-deb`. Its files are
   in `packaging/deb` (maintainer scripts, `copyright.in`, man pages, lintian overrides) and `packaging/pi` (the setup
-  script and the service, shared with `deploy_pi.sh`). Dependencies come from the `NEEDED` libraries of the program
-  and SDL3 (an unknown one fails the build) plus what SDL loads at run time for the console. Check it with
+  script and the service, shared with `deploy_pi.sh`). Dependencies come from the `NEEDED` libraries of the program,
+  SDL3 and the modules in the plugin files (an unknown one fails the build) plus what SDL loads at run time for the console. Check it with
   `lintian --profile debian` (Debian/Ubuntu; in the desktop VM: `sudo apt install lintian`) — only the hardening
   notes (`-I`) remain.
 - `make_macos_package.sh`: SDL3 from `external/SDL` for arm64 + x86_64 and macOS 13 (`build_sdl3.sh macos` →
   `build/deps/sdl3/macos`), the `macos-release` preset (the same + `macos_app`), checks the architectures and that
   nothing outside the system and the bundle is linked, then `ditto` (zip) and `hdiutil` (dmg with an Applications link).
   Ad-hoc signed by default. With `MACOS_SIGN_IDENTITY` (a "Developer ID Application" certificate in the keychain) it
-  signs with the hardened runtime (`packaging/macos/PolyPI.entitlements`: the audio input), and with
+  signs with the hardened runtime (`packaging/macos/PolyPI.entitlements`: the audio input, plugins signed by others), and with
   `MACOS_NOTARY_APPLE_ID`, `MACOS_NOTARY_TEAM_ID`, `MACOS_NOTARY_PASSWORD` (app-specific password) it notarizes and
   staples the app and the dmg. Not tried yet: there is no Apple developer account.
 - `make_linux_run.sh <x86_64|i686>` builds the `linux-<arch>` preset (sysroot and SDL3 from `build_sdl3.sh` when
-  missing), stages the files in `build/run/<arch>/polypi` (the program and SDL3 stripped, the firmware's `sd-card/`, the
-  icon, `polypi.ini.example`, `README`, the licenses), packs them as a reproducible tar.gz (Python's `tarfile`: sorted,
+  missing), stages the files in `build/run/<arch>/polypi` (the program and SDL3 stripped, `plugins/`, `sdk/`, the
+  firmware's `sd-card/`, the icon, `polypi.ini.example`, `README`, the licenses), packs them as a reproducible tar.gz (Python's `tarfile`: sorted,
   owner root, the commit's time) and puts `packaging/linux/installer.sh` in front of it with its placeholders filled
   (version, architecture, the payload's first line, its SHA-256 and `cksum`, the minimum glibc read from the binaries).
-  It fails when the program links anything but glibc, libasound, libgcc_s and its SDL, or needs the system's libstdc++.
-  The installer is POSIX `sh` (dash, busybox) with `tail`, `gzip`, `tar`: what it does is in `linux.md`.
+  It fails when the program or a plugin links anything but glibc, libasound, libgcc_s and its SDL, or needs the system's
+  libstdc++. The installer is POSIX `sh` (dash, busybox) with `tail`, `gzip`, `tar`: what it does is in `linux.md`.
+- Every package carries PolyPI's synths and effects for its platform (`build/<preset>/plugins`) and the SDK to build more
+  (`scripts/make_plugin_sdk.sh`; about 0.7 MB packed): `/usr/lib/polypi/plugins`, `/usr/share/polypi/sdk` and the command
+  `polypi-build-plugin` in the `.deb`, `plugins/` and `sdk/` in the `.run` and in the app's `Contents/Resources`.
 - The x86_64 half of the Mac app is built but not run here (this Mac has no Rosetta).
 
 ### CI (`.github/workflows/packages.yml`)
 | Job | Runner | What |
 |---|---|---|
 | `deb (armhf)`, `deb (arm64)` | `ubuntu-24.04` | Ubuntu's clang/lld/llvm, `make_deb.sh`, `lintian --fail-on error,warning` |
-| `linux (x86_64)`, `linux (i686)` | `ubuntu-24.04` | the same toolchain, `make_linux_run.sh`, then the `.run` on the runner: `--check`, `--run --display null` filling a card, install into a folder and `uninstall.sh` (i686 on Ubuntu's i386 libraries) |
-| `macOS app` | `macos-15` | `make_macos_package.sh`, a 2-second headless start that fills a card |
+| `linux (x86_64)`, `linux (i686)` | `ubuntu-24.04` | the same toolchain, `make_linux_run.sh`, then the `.run` on the runner: `--check`, `--run --display null` filling a card, install into a folder, on x86_64 a synth built with the installed SDK and the runner's GCC and loaded, `uninstall.sh` (i686 on Ubuntu's i386 libraries) |
+| `macOS app` | `macos-15` | `make_macos_package.sh`, a synth built with the app's SDK, a 2-second headless start that fills a card and loads it |
 | `GitHub release` | `ubuntu-24.04` | only for a `v*` tag: the seven files + `SHA256SUMS` as a release |
 
 - Every push to `main`, pull request and manual run (`workflow_dispatch`) uploads the files as artifacts of the run
@@ -140,7 +144,7 @@ local stock card with `scripts/fill_sd.sh build/stock-sd`. The packages and the 
 | keyboard, overlays, F12 menu, Sample Editor while playing, every firmware screen stopped and playing (`tests/keys` scripts) | `scripts/keys_scenario.sh [--shots]` | ~2 min |
 | sound: rendering, recording, export, every demo | `scripts/audio_check.sh [--live] [--projects build/stock-sd]` | ~1–10 min |
 | MIDI: routes, clock, hot-plugging | `scripts/midi_check.sh` | ~1 min |
-| synths and effects, projects with unavailable synths | `scripts/plugins_check.sh [--projects build/stock-sd]` | ~1 min |
+| synths and effects, a synth built with the SDK and put on the card of a running PolyPI, projects with unavailable synths | `scripts/plugins_check.sh [--projects build/stock-sd]` | ~35 s / ~3 min |
 | on the Pi: video, keys, sound through the grabber | `scripts/pi_check.sh [--shots]` | ~5 min |
 | desktop (Wayland, X11) in a VM: window, Caps Lock, keys scenario, sound | `scripts/desktop_vm.sh check` — "The desktop VM" below | ~12 min |
 | the Linux PC installers in an amd64 VM: install, menu entry, window, keys, sound, update, uninstall, i686 | `scripts/desktop_vm.sh --arch amd64 check-run …` — "The desktop VM" below | ~1 h |
