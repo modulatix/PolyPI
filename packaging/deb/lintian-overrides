@@ -2,3 +2,7 @@
 polypi: desktop-command-not-in-package systemd-cat [usr/share/applications/polypi.desktop]
 # The firmware's own card files (texts it shows), copied onto the user's card at start, not documentation.
 polypi: package-contains-documentation-outside-usr-share-doc [usr/share/polypi/sd-card/*]
+# The plugin SDK for people who write synths: its guide belongs next to the tool, and it can be copied elsewhere
+# as a whole, so it keeps the license files of what is in it.
+polypi: package-contains-documentation-outside-usr-share-doc [usr/share/polypi/sdk/*]
+polypi: extra-license-file [usr/share/polypi/sdk/*]

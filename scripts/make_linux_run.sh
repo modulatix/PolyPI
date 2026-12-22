@@ -13,6 +13,8 @@
 # The .run is packaging/linux/installer.sh (POSIX sh: install, update, uninstall, run without installing; its
 # --help) followed by a tar.gz of:
 #   polypi, libSDL3.so.0        the program and its own SDL 3.4 (RUNPATH $ORIGIN)
+#   plugins/                    PolyPI's synths and effects: the program copies them to the card (src/plugins)
+#   sdk/                        build_plugin.sh and what it needs, for people who write synths (sdk/README.md)
 #   sd-card/                    the firmware's card files: a new card is filled from them (src/storage/CardSeed)
 #   polypi.svg                  the icon of the menu entry
 #   polypi.ini.example, README, licenses/
@@ -27,7 +29,7 @@ while [ $# -gt 0 ]; do
     x86_64|i686) ARCH="$1"; shift ;;
     --no-build) BUILD=0; shift ;;
     --out) OUT="$2"; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "make_linux_run: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -55,17 +57,21 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=
 STAGE="$ROOT/build/run/$ARCH"
 P="$STAGE/polypi"
 rm -rf "$STAGE"
-mkdir -p "$P/licenses"
+mkdir -p "$P/licenses" "$P/plugins"
 
 # ---- the program and its SDL3, stripped
 install -m 755 "$BIN" "$P/polypi"
 install -m 644 "$(cd "$SDL_LIB" && pwd -P)/$(readlink "$SDL_LIB/libSDL3.so.0" || echo libSDL3.so.0)" "$P/libSDL3.so.0"
 "$STRIP" --strip-all --remove-section=.comment "$P/polypi"
 "$STRIP" --strip-unneeded --remove-section=.comment "$P/libSDL3.so.0"
+install -m 644 "$BUILD_DIR"/plugins/* "$P/plugins/"
+"$ROOT/scripts/make_plugin_sdk.sh" "$P/sdk" "$BUILD_DIR/tracker-src" >/dev/null
 
 # ---- what it links against: only libraries every glibc desktop has (an unknown one fails the build), and glibc's
 # version, which the installer checks
-needed="$("$READELF" -d "$P/polypi" "$P/libSDL3.so.0" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | sort -u)"
+"$ROOT/scripts/plugin_modules.sh" "$STAGE/modules" "$P"/plugins/*
+binaries=("$P/polypi" "$P/libSDL3.so.0" "$STAGE"/modules/*)
+needed="$("$READELF" -d "${binaries[@]}" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | sort -u)"
 for lib in $needed; do
   case "$lib" in
     libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux*) ;;
@@ -73,10 +79,10 @@ for lib in $needed; do
     *) echo "make_linux_run: $lib is linked in; only glibc, libasound and libgcc_s are expected" >&2; exit 1 ;;
   esac
 done
-GLIBC_MIN="$("$READELF" -V "$P/polypi" "$P/libSDL3.so.0" |
+GLIBC_MIN="$("$READELF" -V "${binaries[@]}" |
   grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -t. -k1,1n -k2,2n | tail -1)"
-if grep -q GLIBCXX_ <<< "$("$READELF" -V "$P/polypi")"; then
-  echo "make_linux_run: polypi needs the system's libstdc++ (GLIBCXX_*): it should be linked in" >&2; exit 1
+if grep -q GLIBCXX_ <<< "$("$READELF" -V "$P/polypi" "$STAGE"/modules/*)"; then
+  echo "make_linux_run: polypi or a plugin needs the system's libstdc++ (GLIBCXX_*): it should be linked in" >&2; exit 1
 fi
 
 # ---- the card files, the icon, the docs
@@ -93,6 +99,7 @@ The Polyend Tracker CE firmware (Tracker+) as a program, played from the keyboar
 
   ./polypi              start it (--help lists the options; F1 shows the keys, F12 the PolyPI menu)
   sh uninstall.sh       remove this installation (the card ~/PolyPI and the settings stay)
+  sdk/build_plugin.sh   build a synth of your own for the card (sdk/README.md; needs g++)
 
 The card: ~/PolyPI (filled with the system files at the first start). The settings: ~/.config/polypi/polypi.ini,
 every one of them is in polypi.ini.example. Built from $(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo "a source tree").

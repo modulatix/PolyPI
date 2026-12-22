@@ -1,0 +1,37 @@
+.TH POLYPI-BUILD-PLUGIN 1 "" "PolyPI" "User Commands"
+.SH NAME
+polypi\-build\-plugin \- build a synth or a sample effect for PolyPI
+.SH SYNOPSIS
+.B polypi\-build\-plugin
+[\fB\-o\fR \fIdir\fR | \fB\-\-card\fR \fIdir\fR] [\fB\-\-platform\fR \fIname\fR] \fIsource\fR...
+.SH DESCRIPTION
+Synth engines and Sample Editor effects are files on PolyPI's card. \fBpolypi\-build\-plugin\fR makes one from the
+sources for the Polyend hardware: a synth from a folder with a \fIpsyn.conf\fR, an effect from a \fI.c\fR file of the
+effect SDK. It needs a C++20 compiler (\fBapt install g++\fR) and nothing else.
+.PP
+PolyPI finds new files when it starts, or after F12, "SD card", "Read the card again".
+.TP
+\fB\-o\fR, \fB\-\-out\fR \fIdir\fR
+where the files go; the current folder by default.
+.TP
+.BI \-\-card " dir"
+put them on this card, usually \fI~/PolyPI\fR: into its \fISystem/Synths\fR and \fISystem/Effects\fR.
+.TP
+.BI \-\-platform " name"
+\fBarmhf\fR, \fBarm64\fR, \fBx86_64\fR, \fBi686\fR or \fBmacos\fR: what the compiler in \fBCC\fR and \fBCXX\fR makes
+programs for, asked from it by default.
+.SH ENVIRONMENT
+\fBCC\fR, \fBCXX\fR (default \fBcc\fR, \fBc++\fR), \fBCFLAGS\fR, \fBCXXFLAGS\fR, \fBLDFLAGS\fR.
+.SH FILES
+.TP
+.I /usr/share/polypi/sdk/README.md
+the guide: psyn.conf, a first synth, what the log says about a file that is skipped.
+.TP
+.I /usr/share/polypi/sdk/synths
+CHIP, OXIDE and the smallest example, simple_sine.
+.SH EXAMPLES
+.nf
+polypi\-build\-plugin \-\-card ~/PolyPI /usr/share/polypi/sdk/synths/simple_sine
+.fi
+.SH SEE ALSO
+.BR polypi (1)

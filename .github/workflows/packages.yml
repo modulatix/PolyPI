@@ -123,8 +123,17 @@ jobs:
           sh "$run" --check
           sh "$run" --run --display null --audio null --midi none --seconds 2 --sd "$RUNNER_TEMP/card"
           test -f "$RUNNER_TEMP/card/System/version.txt"
+          test -f "$RUNNER_TEMP/card/System/Synths/CHIP.${{ matrix.arch }}.synth"
           sh "$run" --install-dir "$RUNNER_TEMP/polypi" --no-menu
           "$RUNNER_TEMP/polypi/polypi" --help > /dev/null
+          # A synth of one's own: built with the installed SDK and the runner's GCC, played by the installed program.
+          if [ "${{ matrix.arch }}" = x86_64 ]; then
+            "$RUNNER_TEMP/polypi/sdk/build_plugin.sh" --card "$RUNNER_TEMP/card" "$RUNNER_TEMP/polypi/sdk/synths/"*
+            "$RUNNER_TEMP/polypi/polypi" --display null --audio null --midi none --seconds 2 --sd "$RUNNER_TEMP/card" 2>&1 |
+              tee "$RUNNER_TEMP/synths.log"
+            grep "synths .*SINE (Simple Sine) from SINE.x86_64.synth" "$RUNNER_TEMP/synths.log"
+            if grep "synths .*skipped" "$RUNNER_TEMP/synths.log"; then exit 1; fi
+          fi
           sh "$RUNNER_TEMP/polypi/uninstall.sh"
           test ! -e "$RUNNER_TEMP/polypi"
 
@@ -195,8 +204,13 @@ jobs:
       - name: Smoke test
         run: |
           app=build/macos-release/PolyPI.app/Contents/MacOS/polypi
-          "$app" --sd "$RUNNER_TEMP/card" --display null --audio null --midi none --seconds 2
+          sdk=build/macos-release/PolyPI.app/Contents/Resources/sdk
+          mkdir -p "$RUNNER_TEMP/card"
+          "$sdk/build_plugin.sh" --card "$RUNNER_TEMP/card" "$sdk/synths/simple_sine"
+          "$app" --sd "$RUNNER_TEMP/card" --display null --audio null --midi none --seconds 2 2>&1 | tee "$RUNNER_TEMP/synths.log"
           test -f "$RUNNER_TEMP/card/System/version.txt"
+          grep "synths .*CHIP (Chiptune) from CHIP.macos.synth" "$RUNNER_TEMP/synths.log"
+          grep "synths .*SINE (Simple Sine) from SINE.macos.synth" "$RUNNER_TEMP/synths.log"
 
       - uses: actions/upload-artifact@v4
         with:

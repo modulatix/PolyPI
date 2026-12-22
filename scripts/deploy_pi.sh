@@ -22,8 +22,8 @@
 #     --tests     also copy the test programs (polypi_*_test(s), ft81x_bench)
 #     --ssh-config  an ssh config file for the host (scripts/desktop_vm.sh deploy: the QEMU VM)
 #
-# On the Pi:  ~/polypi/polypi, ~/polypi/lib/libSDL3.so.0, ~/polypi/polypi_uinput, ~/polypi/pi/ (setup,
-# service); the card in ~/PolyPI; settings in ~/.config/polypi/polypi.ini. Nothing from the stock
+# On the Pi:  ~/polypi/polypi, ~/polypi/lib/libSDL3.so.0, ~/polypi/polypi_uinput, ~/polypi/plugins (PolyPI's synths
+# and effects, which the program copies to the card), ~/polypi/sdk (build_plugin.sh), ~/polypi/pi/ (setup, service); the card in ~/PolyPI; settings in ~/.config/polypi/polypi.ini. Nothing from the stock
 # Polyend card goes into git: build/stock-sd is local (docs/audio.md).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -75,7 +75,7 @@ if [ "$BUILD" = 1 ]; then
   [ -f "$ROOT/build/rpi-$ARCH/build.ninja" ] || cmake --preset "rpi-$ARCH" -S "$ROOT" >/dev/null
   targets=(polypi polypi_uinput)
   [ "$TESTS" = 1 ] && targets+=(polypi_platform_tests polypi_input_tests polypi_fs_tests polypi_audio_test \
-    polypi_plugins_test polypi_midi_test ft81x_bench)
+    polypi_plugins_test polypi_plugin_file_tests polypi_synth_files_test polypi_midi_test ft81x_bench)
   cmake --build "$ROOT/build/rpi-$ARCH" --target "${targets[@]}"
 fi
 
@@ -85,6 +85,7 @@ remote_arch="$("${SSH[@]}" dpkg --print-architecture)"
 echo "== files -> $HOST:polypi/"
 "${SSH[@]}" 'mkdir -p ~/polypi/lib ~/polypi/pi'
 rsync -az "$B/polypi" "$B/polypi_uinput" "$HOST:polypi/"
+rsync -az --delete "$ROOT/build/rpi-$ARCH/plugins" "$ROOT/build/rpi-$ARCH/sdk" "$HOST:polypi/"
 rsync -az "$ROOT/build/deps/sdl3/$ARCH/lib/libSDL3.so.0" "$ROOT/build/deps/sdl3/$ARCH/lib/libSDL3.so.0".* "$HOST:polypi/lib/"
 rsync -az "$ROOT/packaging/pi/setup_pi.sh" "$ROOT/packaging/pi/governor.sh" "$ROOT/packaging/pi/stopped.sh" \
   "$ROOT/packaging/pi/polypi.service" "$ROOT/packaging/pi/polypi.default" "$ROOT/packaging/polypi.ini.example" \
@@ -92,7 +93,8 @@ rsync -az "$ROOT/packaging/pi/setup_pi.sh" "$ROOT/packaging/pi/governor.sh" "$RO
 rsync -az "$ROOT/packaging/macos/PolyPI.svg" "$HOST:polypi/pi/polypi.svg"
 if [ "$TESTS" = 1 ]; then
   rsync -az "$B"/polypi_platform_tests "$B"/polypi_input_tests "$B"/polypi_fs_tests "$B"/polypi_audio_test \
-    "$B"/polypi_plugins_test "$B"/polypi_midi_test "$B"/ft81x_bench "$HOST:polypi/"
+    "$B"/polypi_plugins_test "$B"/polypi_plugin_file_tests "$B"/polypi_synth_files_test "$B"/polypi_midi_test \
+    "$B"/ft81x_bench "$ROOT/build/rpi-$ARCH/test-plugins" "$HOST:polypi/"
 fi
 
 if [ "$NO_SD" = 0 ]; then

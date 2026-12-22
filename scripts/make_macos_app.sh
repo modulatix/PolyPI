@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Packs the macOS build into PolyPI.app: the polypi program, the SDL3 it was linked against (Homebrew's in
 # the host preset, build/deps/sdl3/macos in macos-release) in Frameworks/, the icon, and the stock card content
-# (System/: fonts, themes...) that the app copies onto a new card at start.
+# (System/: fonts, themes...) and the synths and effects that the app copies onto the card, and the kit to build
+# more of them (sdk/README.md).
 # Run by the "macos_app" CMake target:  cmake --build --preset host --target macos_app
 #
 #   scripts/make_macos_app.sh <polypi binary> <out dir> [version]     -> <out dir>/PolyPI.app
@@ -47,6 +48,10 @@ install_name_tool -add_rpath "@executable_path/../Frameworks" "$C/MacOS/polypi"
 
 cp "$ROOT/packaging/macos/PolyPI.icns" "$C/Resources/PolyPI.icns"
 rsync -a --exclude .gitkeep --exclude .DS_Store "$ROOT/external/tracker-ce/sd-card/" "$C/Resources/sd-card/"
+# Plugin files (src/plugins) are data for the app: sealed as resources, their modules ad-hoc signed inside.
+mkdir -p "$C/Resources/plugins"
+cp "$(dirname "$BIN")"/../plugins/* "$C/Resources/plugins/"
+"$ROOT/scripts/make_plugin_sdk.sh" "$C/Resources/sdk" "$(dirname "$BIN")/../tracker-src" >/dev/null
 
 # The oldest macOS the binaries run on (from the SDL dylib and the program, whichever is newer).
 minos() { otool -l "$1" | awk '/LC_BUILD_VERSION/ { f = 1 } f && /minos/ { print $2; exit }'; }

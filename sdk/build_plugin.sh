@@ -26,7 +26,7 @@ CC="${CC:-cc}"
 CXX="${CXX:-c++}"
 
 die() { echo "build_plugin: $*" >&2; exit 1; }
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 
 OUT="."
 CARD=""
@@ -90,6 +90,7 @@ fi
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/polypi-plugin.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
+export TMPDIR="$WORK" # the compilers' own temporary files go with it
 trap 'exit 130' INT TERM
 JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 
@@ -186,7 +187,9 @@ build_synth() {
   done
   compile "$o/module.o" "$SDK/include/polypi_synth_module.c" "${SYNTH[@]}"
   pids+=($!)
-  for i in "${pids[@]}"; do wait "$i" || die "$code: compiling failed"; done
+  local failed=0 # wait for all of them: they write into the folder that goes away with this script
+  for i in "${pids[@]}"; do wait "$i" || failed=1; done
+  [ "$failed" = 0 ] || die "$code: compiling failed"
   link "$linker" "$o/module" polypi_synth "$o/module.o" "${objs[@]}" || die "$code: linking failed"
   pack "$(target_dir Synths)/$code.$PLATFORM.synth" "$o/module" "${head[@]}"
 }

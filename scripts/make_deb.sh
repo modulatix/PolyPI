@@ -13,10 +13,13 @@
 # What the package installs (nothing is switched on: "sudo polypi-setup" does that, packaging/pi/setup_pi.sh):
 #   /usr/lib/polypi/polypi, libSDL3.so.0   the program and its own SDL 3.4 (found through RUNPATH $ORIGIN;
 #                                          Debian's SDL3 is older)
+#   /usr/lib/polypi/plugins/               PolyPI's synths and effects for this architecture: the program copies them
+#                                          to the card (src/plugins/BundledPlugins)
 #   /usr/lib/polypi/pi/                    setup_pi.sh and what it installs: the service template, helpers
 #   /usr/bin/polypi -> ../lib/polypi/polypi, /usr/sbin/polypi-setup
 #   /usr/share/polypi/sd-card              the firmware's card files: a new card is filled from them at start
 #                                          (src/storage/CardSeed)
+#   /usr/share/polypi/sdk, /usr/bin/polypi-build-plugin   for people who write synths (sdk/README.md)
 #   /usr/share/applications/polypi.desktop, the icon, /etc/default/polypi, /etc/security/limits.d/95-polypi.conf
 #   /usr/share/doc/polypi/                 copyright, changelog, polypi.ini.example; man pages
 set -euo pipefail
@@ -30,7 +33,7 @@ while [ $# -gt 0 ]; do
     armhf|arm64) ARCH="$1"; shift ;;
     --no-build) BUILD=0; shift ;;
     --out) OUT="$2"; shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "make_deb: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -57,7 +60,7 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=
 STAGE="$ROOT/build/deb/$ARCH"
 P="$STAGE/root"
 rm -rf "$STAGE"
-mkdir -p "$P/DEBIAN" "$P/usr/lib/polypi/pi" "$P/usr/bin" "$P/usr/sbin" "$P/usr/share/polypi" \
+mkdir -p "$P/DEBIAN" "$P/usr/lib/polypi/pi" "$P/usr/lib/polypi/plugins" "$P/usr/bin" "$P/usr/sbin" "$P/usr/share/polypi" \
   "$P/usr/share/applications" "$P/usr/share/icons/hicolor/scalable/apps" "$P/usr/share/doc/polypi" \
   "$P/etc/default" "$P/etc/security/limits.d"
 
@@ -68,6 +71,12 @@ install -m 644 "$(cd "$SDL_LIB" && pwd -P)/$(readlink "$SDL_LIB/libSDL3.so.0" ||
 "$STRIP" --strip-all --remove-section=.comment "$P/usr/lib/polypi/polypi"
 "$STRIP" --strip-unneeded --remove-section=.comment "$P/usr/lib/polypi/libSDL3.so.0"
 ln -s ../lib/polypi/polypi "$P/usr/bin/polypi"
+
+# ---- its synths and effects, and the kit to build more
+install -m 644 "$BUILD_DIR"/plugins/* "$P/usr/lib/polypi/plugins/"
+"$ROOT/scripts/make_plugin_sdk.sh" "$P/usr/share/polypi/sdk" "$BUILD_DIR/tracker-src" >/dev/null
+chmod -R u=rwX,go=rX "$P/usr/share/polypi/sdk"
+ln -s ../share/polypi/sdk/build_plugin.sh "$P/usr/bin/polypi-build-plugin"
 
 # ---- setup (packaging/pi, the same files scripts/deploy_pi.sh copies to ~/polypi/pi)
 for f in setup_pi.sh governor.sh stopped.sh desktop_start.sh; do
@@ -96,6 +105,7 @@ find "$P/usr/share/polypi/sd-card" -depth -type d -empty -delete
 # ---- documentation
 mkdir -p "$P/usr/share/man/man1" "$P/usr/share/man/man8" "$P/usr/share/lintian/overrides"
 gzip -9n < "$ROOT/packaging/deb/polypi.1" > "$P/usr/share/man/man1/polypi.1.gz"
+gzip -9n < "$ROOT/packaging/deb/polypi-build-plugin.1" > "$P/usr/share/man/man1/polypi-build-plugin.1.gz"
 gzip -9n < "$ROOT/packaging/deb/polypi-setup.8" > "$P/usr/share/man/man8/polypi-setup.8.gz"
 install -m 644 "$ROOT/packaging/deb/lintian-overrides" "$P/usr/share/lintian/overrides/polypi"
 D="$P/usr/share/doc/polypi"
@@ -114,11 +124,13 @@ awk -v lic="$ROOT/external/tracker-ce/LICENSE" '
   echo " -- ${DEB_MAINTAINER:-PolyPI <modulatix@users.noreply.github.com>}  $(LC_ALL=C date -u -r "$SOURCE_DATE_EPOCH" '+%a, %d %b %Y %H:%M:%S +0000' 2>/dev/null || LC_ALL=C date -u -d "@$SOURCE_DATE_EPOCH" '+%a, %d %b %Y %H:%M:%S +0000')"
 } | gzip -9n > "$D/changelog.gz"
 
-# ---- dependencies: the libraries the program and SDL3 are linked against (everything SDL loads at run time
+# ---- dependencies: the libraries the program, SDL3 and the plugins are linked against (everything SDL loads at run time
 # is below). An unknown library fails the build, so a new one cannot slip into the package unnoticed.
-needed="$("$READELF" -d "$P/usr/lib/polypi/polypi" "$P/usr/lib/polypi/libSDL3.so.0" |
+"$ROOT/scripts/plugin_modules.sh" "$STAGE/modules" "$P"/usr/lib/polypi/plugins/*
+binaries=("$P/usr/lib/polypi/polypi" "$P/usr/lib/polypi/libSDL3.so.0" "$STAGE"/modules/*)
+needed="$("$READELF" -d "${binaries[@]}" |
   sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | sort -u)"
-glibc="$("$READELF" -V "$P/usr/lib/polypi/polypi" "$P/usr/lib/polypi/libSDL3.so.0" |
+glibc="$("$READELF" -V "${binaries[@]}" |
   grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -t. -k1,1n -k2,2n | tail -1)"
 deps=("libc6 (>= $glibc)")
 for lib in $needed; do
@@ -146,6 +158,7 @@ Architecture: $ARCH
 Maintainer: ${DEB_MAINTAINER:-PolyPI <modulatix@users.noreply.github.com>}
 Installed-Size: $SIZE
 Depends: $DEPENDS
+Suggests: g++
 Section: sound
 Priority: optional
 Homepage: https://github.com/modulatix/PolyPI
@@ -155,6 +168,9 @@ Description: Polyend Tracker CE on a Raspberry Pi, played from the keyboard
  plays through ALSA; on a desktop it is a window (Wayland or X11) and plays
  through PipeWire. The whole tracker is played from a USB keyboard; USB MIDI
  devices work too.
+ .
+ Synths and sample effects are files on its card; polypi-build-plugin makes
+ your own from the sources for the hardware (it needs g++).
  .
  Installing the package switches nothing on. "sudo polypi-setup" sets the Pi
  up and chooses how PolyPI starts: on the console at boot (--service), as a
