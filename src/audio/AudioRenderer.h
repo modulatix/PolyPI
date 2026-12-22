@@ -8,6 +8,7 @@
 // SDL-free: the device is SdlAudio (polypi), WavDevice (a file at the device's pace) or a test.
 #pragma once
 
+#include "audio/CardClock.h"
 #include "audio/QueueTarget.h"
 
 #include <array>
@@ -72,6 +73,15 @@ class AudioRenderer
     void stop();
     bool running() const { return isRunning.load(); }
 
+    // A device that asks for a buffer as soon as it has room for one, and holds `frames` (of 44100 Hz) more at that
+    // moment (SDL on ALSA): with cardAsks() before each of its requests, MIDI goes out when the sound is heard
+    // (CardClock.h). Without them the device is taken to play a request at once. Before start().
+    void setCardHolds(int frames)
+    {
+        cardHolds = frames;
+        card.reset(frames);
+    }
+    void cardAsks(); // on the thread that calls pull()
     // Device side, any one thread: fills `frames` interleaved stereo frames, never blocks.
     void pull(int16_t* out, int frames);
 
@@ -101,6 +111,9 @@ class AudioRenderer
     PlatformImpl* platform = nullptr;
     AudioInputSource* input = nullptr;
     Options options;
+    int64_t midiLeadNs() const; // from now until the next block is heard
+    CardClock card;
+    int cardHolds = 0;
     QueueTarget target; // fill level the render thread keeps: the device's bursts of requests + one block
     static_assert(QueueTarget::kBlockFrames == kBlockFrames && QueueTarget::kMost + kBlockFrames <= kRingFrames);
     std::atomic<uint64_t> adaptFrames{ 0 }; // silence while the queue grew to the device's burst size (first 2 s)

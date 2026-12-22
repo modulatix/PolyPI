@@ -1,5 +1,6 @@
 // Tests of the PolyPI platform pieces that do not need the firmware running.
 #include "audio/AlsaCards.h"
+#include "audio/CardClock.h"
 #include "audio/QueueTarget.h"
 #include "platform/ConfigManagerImpl.h"
 #include "platform/CrcCalculatorImpl.h"
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -474,6 +476,85 @@ void testQueueTarget()
     CHECK_EQ(q.frames(), polypi::QueueTarget::kMost);
 }
 
+// When a frame is heard, from SDL's requests alone, against a made-up ALSA card.
+void testCardClock()
+{
+    // The card plays at 44100 * (1 + ppm) and tells its position every stepMs; SDL looks every 5 ms and a bit and asks
+    // when a period is free. Returns the biggest error (ms) of heardNs() over the requests after `settle` seconds.
+    struct Card
+    {
+        int period;
+        double stepMs, ppm;
+        double startLateMs = 0; // from the first frame it gets until it plays
+        polypi::CardClock clock;
+        double t = 1000, started = 0; // ms
+        int64_t given = 0, base = 0, queued = 0; // frames: got, got before it (re)started, taken from the queue
+        uint32_t seed = 1;
+        double low = 0, high = 0;
+
+        double rate() const { return 44.1 * (1 + ppm / 1e6); }
+        int64_t held(double at) const
+        {
+            const double told = stepMs > 0 ? started + std::floor((at - started) / stepMs) * stepMs : at;
+            return given - base - int64_t(std::max(0.0, told - started) * rate());
+        }
+        void ask(bool settled, int silent = 0)
+        {
+            clock.request(int64_t(t * 1e6));
+            const double heard = started + (given - base) / rate();
+            const double error = clock.heardNs(queued) / 1e6 - heard;
+            if (settled)
+                low = std::min(low, error), high = std::max(high, error);
+            clock.took(period, silent);
+            given += period;
+            queued += period - silent;
+        }
+        void fill() // an empty card: both periods
+        {
+            started = t + startLateMs;
+            base = given;
+            ask(false);
+            t += 0.1;
+            ask(false);
+        }
+        void run(double seconds, double settle)
+        {
+            low = high = 0;
+            for (const double from = t; t < from + seconds * 1000;)
+            {
+                seed = seed * 1103515245 + 12345;
+                t += 5.05 + (seed >> 16) % 100 / 400.0;
+                if (2 * period - held(t) >= period)
+                    ask(t > from + settle * 1000);
+            }
+        }
+    };
+    // A card that tells its position in steps of 10 ms is rarely asked exactly when a period gets free: up to 1.7 ms late.
+    for (const double ppm : { 0.0, 80.0, -80.0 })
+        for (const double step : { 0.0, 10.0 })
+        {
+            Card c{ step > 0 ? 1152 : 512, step, ppm, step > 0 ? 6.0 : 0.0, {} };
+            c.clock.reset(c.period);
+            CHECK(!c.clock.known());
+            c.fill();
+            CHECK(c.clock.known());
+            c.run(60, 1.1);
+            CHECK(c.low > -3 && c.high < 3);
+            c.run(120, 0);
+            CHECK(c.low > -2 && c.high < 2);
+            // The card runs dry for 70 ms: right again a second later.
+            c.t += 70 + c.held(c.t) / c.rate();
+            c.fill();
+            c.run(30, 1.1);
+            CHECK(c.low > -3 && c.high < 3);
+            // The queue was short: 100 frames of silence put everything after them off.
+            c.t = c.started + (c.given - c.base - c.period) / c.rate() + 5;
+            c.ask(true, 100);
+            c.run(30, 0);
+            CHECK(c.low > -2 && c.high < 2);
+        }
+}
+
 } // namespace
 
 int main()
@@ -489,6 +570,7 @@ int main()
     testAlsaHdmiPorts();
     testAlsaMinBuffer();
     testQueueTarget();
+    testCardClock();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

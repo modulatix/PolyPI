@@ -58,6 +58,7 @@ class SdlAudio
     WavWriter* tee = nullptr;
     bool initialized = false;
     int deviceFrames = 0;
+    bool asksWhenFree = false;             // ALSA: a request comes as soon as a period is free
     int deviceRtPriority = 0;              // 0: leave SDL's device thread alone
     std::atomic<bool> deviceThreadTuned{ false };
 };

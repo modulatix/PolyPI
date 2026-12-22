@@ -202,6 +202,8 @@ void SdlAudio::playbackCallback(void* userdata, SDL_AudioStream* stream, int add
             PLOG_W(kTag, "SDL device thread stays at normal priority (SCHED_FIFO refused: %s)", std::strerror(errno));
     }
 #endif
+    if (self->asksWhenFree)
+        self->renderer->cardAsks();
     constexpr int kChunk = 1024;
     int16_t buf[kChunk * 2];
     int frames = additional / 4;
@@ -319,6 +321,13 @@ bool SdlAudio::open(AudioRenderer& r, const Options& o)
     }
     if (captureInput != nullptr)
         captureInput->fitPlayback(deviceFrames);
+    // SDL's ALSA buffer is two periods: when one is free the card still holds the other.
+    SDL_AudioSpec card{};
+    int period = 0;
+    asksWhenFree = current != nullptr && std::strcmp(current, "alsa") == 0 &&
+                   SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(playback), &card, &period) && card.freq > 0;
+    if (asksWhenFree)
+        renderer->setCardHolds(static_cast<int>(int64_t(period) * AudioRenderer::kSampleRate / card.freq));
     PLOG_I(kTag, "output: SDL %s, %s%s%s", SDL_GetCurrentAudioDriver(), describe(playback).c_str(),
            outPcm.empty() ? "" : ", ALSA PCM ", outPcm.c_str());
 

@@ -1,7 +1,7 @@
 # Sound in PolyPI
 
 How the Polyend Tracker CE firmware gets and gives sound in the port, why the threading is built this way, and how to
-check it. Code: `src/audio/AudioRenderer.*` (render thread and ring), `src/audio/QueueTarget.h` (how full the ring is kept), `src/frontend/SdlAudio.*` (the sound card through
+check it. Code: `src/audio/AudioRenderer.*` (render thread and ring), `src/audio/QueueTarget.h` (how full the ring is kept), `src/audio/CardClock.h` (when a frame is heard, for MIDI), `src/frontend/SdlAudio.*` (the sound card through
 SDL3), `src/audio/AudioFiles.*` (the WAV "card" and file input), `src/platform/Sgtl5000Impl.*` (the codec),
 `src/core/support/InterruptLock.cpp` and `src/core/compat/polypi_irq.h` (critical sections); checks —
 `tests/unit/AudioTest.cpp`, `scripts/audio_check.sh`.

@@ -197,13 +197,6 @@ void AudioRenderer::renderBlock()
                 in[i] = saturate(static_cast<int32_t>(in[i] * g));
     }
 
-    // MIDI the firmware sends with this block is due when the block is heard (MidiTime.h): after the
-    // frames queued before it and the device's buffer.
-    {
-        const int queued = static_cast<int>(writePos.load(std::memory_order_relaxed) - readPos.load(std::memory_order_acquire));
-        midi::setAudioLeadNs(static_cast<int64_t>(queued + options.bufferFrames) * 1000000000LL / kSampleRate);
-    }
-
     IrqLock& irq = globalInterruptLock();
     const int64_t t0 = audioNowNs();
     if (!irq.try_lock())
@@ -213,6 +206,9 @@ void AudioRenderer::renderBlock()
         waitingForLock.store(false, std::memory_order_relaxed);
     }
     const int64_t t1 = audioNowNs();
+    // MIDI the firmware sends with this block is due when the block is heard (MidiTime.h). Only now: the wait for the
+    // lock may have been long (a project load), and the queue has run down meanwhile.
+    midi::setAudioLeadNs(midiLeadNs());
     // Export renders on the main thread with AudioStream::renderMode set: updateAudioBuffers() returns
     // without touching the buffers then, so they must not hold the previous block.
     std::memset(left, 0, sizeof(left));
@@ -239,6 +235,17 @@ void AudioRenderer::renderBlock()
     if (first < kBlockFrames)
         std::memcpy(&ring[0], out + first * 2, (kBlockFrames - first) * 2 * sizeof(int16_t));
     writePos.store(w + kBlockFrames, std::memory_order_release);
+}
+
+// The block is heard after the frames queued before it and what the device holds.
+int64_t AudioRenderer::midiLeadNs() const
+{
+    const int queued = static_cast<int>(writePos.load(std::memory_order_relaxed) - readPos.load(std::memory_order_acquire));
+    if (!card.known())
+        return CardClock::framesToNs(queued + options.bufferFrames);
+    // Never outside what the card can hold: nothing to two buffers.
+    const int64_t heard = card.heardNs(static_cast<int64_t>(blocks.load(std::memory_order_relaxed)) * kBlockFrames);
+    return std::clamp(heard - audioNowNs(), CardClock::framesToNs(queued), CardClock::framesToNs(queued + 2 * cardHolds));
 }
 
 // The codec stage: headphone volume and mute, or the input monitor; gain changes ramp over the block.
@@ -276,6 +283,11 @@ void AudioRenderer::outputStage(const int16_t* l, const int16_t* r, const int16_
     currentGain = targetGain;
 }
 
+void AudioRenderer::cardAsks()
+{
+    card.request(audioNowNs());
+}
+
 void AudioRenderer::pull(int16_t* out, int frames)
 {
     const int64_t now = audioNowNs();
@@ -291,6 +303,7 @@ void AudioRenderer::pull(int16_t* out, int frames)
     readPos.store(r + n, std::memory_order_release);
     if (const int spare = static_cast<int>(w - r) - n; spare < minSpare.load(std::memory_order_relaxed))
         minSpare.store(spare, std::memory_order_relaxed);
+    card.took(frames, frames - n);
 
     if (n < frames)
     {
