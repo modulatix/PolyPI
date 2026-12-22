@@ -102,7 +102,7 @@ The Polyend Tracker CE firmware (Tracker+) as a program, played from the keyboar
   sdk/build_plugin.sh   build a synth of your own for the card (sdk/README.md; needs g++)
 
 The card: ~/PolyPI (filled with the system files at the first start). The settings: ~/.config/polypi/polypi.ini,
-every one of them is in polypi.ini.example. Built from $(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo "a source tree").
+every one of them is in polypi.ini.example. Built from $(git -C "$ROOT" describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo "a source tree").
 https://github.com/modulatix/PolyPI (docs/linux.md, docs/keyboard.md)
 EOF
 find "$P" -type f -exec chmod u+rw,go+r,go-w {} +

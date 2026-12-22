@@ -118,7 +118,7 @@ awk -v lic="$ROOT/external/tracker-ce/LICENSE" '
 {
   echo "polypi ($VERSION) unstable; urgency=medium"
   echo
-  echo "  * Built from $(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo "a source tree")."
+  echo "  * Built from $(git -C "$ROOT" describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo "a source tree")."
   echo "    Changes: https://github.com/modulatix/PolyPI/commits"
   echo
   echo " -- ${DEB_MAINTAINER:-PolyPI <modulatix@users.noreply.github.com>}  $(LC_ALL=C date -u -r "$SOURCE_DATE_EPOCH" '+%a, %d %b %Y %H:%M:%S +0000' 2>/dev/null || LC_ALL=C date -u -d "@$SOURCE_DATE_EPOCH" '+%a, %d %b %Y %H:%M:%S +0000')"

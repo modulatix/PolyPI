@@ -37,7 +37,7 @@ endif()
 string(STRIP "${_prep_out}" _prep_out)
 message(STATUS "${_prep_out}")
 
-execute_process(COMMAND git -C "${CMAKE_SOURCE_DIR}" describe --always --dirty
+execute_process(COMMAND git -C "${CMAKE_SOURCE_DIR}" describe --tags --match "v[0-9]*" --always --dirty
                 OUTPUT_VARIABLE POLYPI_GIT_ID OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 if(NOT POLYPI_GIT_ID)
   set(POLYPI_GIT_ID "unknown")
