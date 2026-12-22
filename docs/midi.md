@@ -33,6 +33,20 @@ page") and kept in the `[midi]` section of `polypi.ini`. The firmware core is un
   `Timer::scheduleMidiClockUs` (`TimerImpl` stamps the event with the planned time even if the pulse fired early, pre-empted
   by the next block). A separate real-time thread sends (Linux `SCHED_FIFO` 72, Mac — Mach time-constraint).
   `[midi] align_to_audio = off` sends at once.
+- **What the card holds.** The lead is the ring as it is plus what the card still holds. SDL does not tell the latter; on ALSA
+  it follows from when SDL asks for more (`src/audio/CardClock.h`): at the earliest the card holds exactly one period then, and
+  it plays evenly, so the earliest request of the last 5–10 s gives its place without the jitter of the single ones. Up to
+  0.2.0 the lead took the card for empty at every request. Measured on a Pi 2 with a demo song through the 3.5 mm output
+  (buffer 1152), the sound by ALSA's own delay, the clock as another program receives it:
+
+  | | before | now |
+  |---|---|---|
+  | MIDI against the sound, average | 15–18 ms early | 0.2–0.7 ms late |
+  | the same, single moments | 6–28 ms early | up to 1 ms late, rarely 2–4 ms early |
+  | clock intervals off by (p95 / most) | 7.6 / 13 ms | 0.2 / 3 ms |
+
+  After a start or an underrun of the card it takes a second to settle. Other sound systems (CoreAudio, PipeWire, PulseAudio)
+  still count one device buffer, whatever they hold besides.
 - **Devices.** The backend lists the ports and reports hot-plugging. The stable id is the name plus where the device is:
   `client:port@usb-<USB path>` (ALSA) or `name@cm-<unique id>` (CoreMIDI, which keeps a device's unique id across
   reconnects). The settings (`deviceN`) stay while a device is unplugged and come back when it returns; in another

@@ -175,6 +175,7 @@ int main(int argc, char** argv)
     static std::unique_ptr<polypi::SdlInput> input;
     polypi::KeyScript script;
     bool scripted = false;
+    polypi::PortMenuContext* menu = nullptr;
     if (settings.window)
     {
         input = std::make_unique<polypi::SdlInput>(platform, keymap);
@@ -201,6 +202,7 @@ int main(int argc, char** argv)
         menuContext.audio.buffer = settings.sdlAudio.bufferFrames;
         menuContext.fullscreenAtStart = config.getString("video", "fullscreen", "auto");
         polypi::addStandardPages(input->portMenu(), menuContext);
+        menu = &menuContext;
 
         if (!args.keysScript.empty())
         {
@@ -219,6 +221,8 @@ int main(int argc, char** argv)
                      { settings.audio, settings.sdlAudio, settings.render, args.audioFile, args.audioInFile }))
         return polypi::kExitError;
     gAudio = &audio;
+    if (menu != nullptr)
+        menu->audio.deviceBuffer = audio.bufferFrames();
 
     // ---- main loop
     using Clock = polypi::LoopStats::Clock;

@@ -154,8 +154,10 @@ local stock card with `scripts/fill_sd.sh build/stock-sd`. The packages and the 
 - On the Mac run the timing checks (`audio_check`, `midi_check`, `plugins_check`) under `caffeinate -d` and on an idle
   machine: with the display asleep, or right after a parallel build, macOS slows background threads and the measurements
   (block rate, clock p95 < 1.5 ms, WAV length) can fail. Repeat a single failed measurement; investigate a steady one.
-  The WAV device keeps its schedule through the usual timer slack (macOS 27 wakes a sleeping thread ~1.2 ms late as a
-  rule); its "late wake-ups" in the log are the ones over half a buffer late, which cost the block rate time.
+  On the Mac the WAV device's thread is a real-time one, like CoreAudio's own: it wakes within 0.1 ms, and the clock's
+  p95 is under 0.1 ms. Any other sleeping thread there wakes late (macOS 27: 1.2 ms as a rule), and the MIDI clock, which
+  follows the card, shows that as 1-2 ms of jitter. The "late wake-ups" in the log are the ones over half a buffer late,
+  which cost the block rate time.
 - `.keys` scripts: `tap/down/up/hold/repeat/caps/type/wait/shot/frame/log/quit`; `polypi --keys-script f --script-out dir`.
   The firmware's pop-ups depend on its state ("save changes?") — a script must pass with and without them. SDL's
   `offscreen` driver does not work on the Mac — a window is needed.

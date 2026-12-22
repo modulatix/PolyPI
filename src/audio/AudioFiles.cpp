@@ -6,6 +6,9 @@
 #include <mutex>
 #include <pthread.h>
 #if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
 #include <pthread/qos.h>
 #endif
 #include <cstring>
@@ -33,6 +36,27 @@ uint32_t get32(const uint8_t* p)
 uint16_t get16(const uint8_t* p)
 {
     return uint16_t(p[0] | (p[1] << 8));
+}
+
+// A card's clock is even, and the MIDI clock follows it (midi/MidiTime.h): this thread has to wake up on time. macOS
+// wakes a sleeping thread of any QoS class late (timer slack, ~1.2 ms on macOS 27, more on some days), except the
+// real-time ones, which is what CoreAudio's own I/O threads are.
+void setupCardThread([[maybe_unused]] double periodNs)
+{
+#if defined(__APPLE__)
+    pthread_setname_np("polypi-wav-card");
+    mach_timebase_info_data_t tb;
+    mach_timebase_info(&tb);
+    auto toAbs = [&](double ns) { return static_cast<uint32_t>(ns * tb.denom / tb.numer); };
+    thread_time_constraint_policy_data_t policy;
+    policy.period = toAbs(periodNs);
+    policy.computation = toAbs(200'000.0); // a copy from the ring and a write to the file
+    policy.constraint = toAbs(500'000.0);
+    policy.preemptible = 1;
+    if (thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+                          reinterpret_cast<thread_policy_t>(&policy), THREAD_TIME_CONSTRAINT_POLICY_COUNT) != KERN_SUCCESS)
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
 }
 } // namespace
 
@@ -185,18 +209,16 @@ void WavDevice::run()
     const auto period = std::chrono::duration_cast<Clock::duration>(
       std::chrono::duration<double>(double(bufferFrames) / AudioRenderer::kSampleRate));
     std::vector<int16_t> buf(size_t(bufferFrames) * 2);
-#if defined(__APPLE__)
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-#endif
+    setupCardThread(1e9 * bufferFrames / AudioRenderer::kSampleRate);
     auto next = Clock::now();
     while (running.load(std::memory_order_relaxed))
     {
         next += period;
         std::this_thread::sleep_until(next);
-        // A card consumes at a steady rate: a wake-up a little late (timer slack: macOS 27 wakes ~1.2 ms late
-        // as a rule) keeps the schedule, so the next one comes sooner and the rate stays exact. Only a wake-up
-        // more than half a period late gives up the missed time and carries on from now, so two requests never
-        // come back to back (the renderer would take them for a burst). The file stays continuous.
+        // A card consumes at a steady rate: a wake-up a little late keeps the schedule, so the next one comes
+        // sooner and the rate stays exact. Only a wake-up more than half a period late gives up the missed time and
+        // carries on from now, so two requests never come back to back (the renderer would take them for a burst).
+        // The file stays continuous.
         const auto now = Clock::now();
         if (now > next + period / 2)
         {

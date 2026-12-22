@@ -29,6 +29,8 @@ class AudioOutput
     // Starts the sound. A missing sound card falls back to "null" (kind() tells). False: cannot run.
     bool start(Tracker* tracker, PlatformImpl* platform, Options options);
     const std::string& kind() const { return kind_; }
+    // The device buffer in use (0 without a device): the setting, or more where the card needs it.
+    int bufferFrames() const { return bufferFrames_; }
 
     // Logs the periodic status line (render thread or NullAudio).
     void logStatus();
@@ -40,6 +42,7 @@ class AudioOutput
 
   private:
     std::string kind_ = "none";
+    int bufferFrames_ = 0;
     NullAudio nullAudio;
     AudioRenderer renderer;
     SdlAudio sdlAudio;

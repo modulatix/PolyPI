@@ -34,7 +34,8 @@ struct PortMenuContext
         std::string inputDeviceKey = "input_device"; // and desktop_input_device in a desktop session
         bool desktop = false;                        // a Linux desktop session (Options.h desktopSession())
         bool input = true;
-        int buffer = 256;
+        int buffer = 256;       // as configured
+        int deviceBuffer = 0;   // in use: more than buffer where the card needs it (the Pi's 3.5 mm output); 0: as buffer
     } audio;
     std::string fullscreenAtStart; // [video] fullscreen when the window opened
 };

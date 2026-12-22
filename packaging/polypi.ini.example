@@ -70,7 +70,7 @@ desktop_input_device =
 ; Record from the capture device (Sample Rec, line-in monitor): on/off. --audio-input / --no-audio-input.
 input = on
 ; Device buffer in frames (32..4096). Latency = buffer + queue (buffer rounded up to 128 + 128).
-; --audio-buffer overrides it.
+; --audio-buffer overrides it. The Pi's 3.5 mm output gets at least 1152 whatever is set here (docs/audio.md).
 buffer = 256
 ; Real-time priority (SCHED_FIFO) of the audio render thread on Linux: auto (70), off, or 1..99.
 ; Without the right to it polypi warns and runs at normal priority (see docs/audio.md).

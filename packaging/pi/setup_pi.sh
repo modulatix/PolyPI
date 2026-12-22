@@ -149,10 +149,11 @@ EOF
 fi
 
 # ---- Pi defaults in the user's polypi.ini (only keys not set yet: the user's choices stay).
-# Measured on a Pi 2 (docs/raspberry-pi.md): a 256-frame buffer gave occasional ALSA xruns, 512 none; the
+# Measured on a Pi 2 through HDMI (docs/raspberry-pi.md): a 256-frame buffer gave occasional ALSA xruns, 512 none
+# (the 3.5 mm output needs 1152, which polypi sees to itself); the
 # screen renders in 11 ms with 4 threads instead of 21 ms with one. On a Pi 400 (Pi 4 family) 128 frames
 # played a demo song through HDMI for 4 minutes with screens and menus switching without an underrun or
-# xrun (8.7 ms queued instead of 14.5 ms; the stock demos load the audio thread under 12 %), and 4 threads
+# xrun (11.6 ms queued instead of 14.5 ms; the stock demos load the audio thread under 12 %), and 4 threads
 # are still the fastest. Other boards (Pi 3, 5: not measured yet) keep 256.
 model="$(tr -d '\0' 2>/dev/null < /proc/device-tree/model || true)"
 case "$model" in

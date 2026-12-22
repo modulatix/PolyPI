@@ -1,5 +1,7 @@
 // Tests of the PolyPI platform pieces that do not need the firmware running.
 #include "audio/AlsaCards.h"
+#include "audio/CardClock.h"
+#include "audio/QueueTarget.h"
 #include "platform/ConfigManagerImpl.h"
 #include "platform/CrcCalculatorImpl.h"
 #include "platform/HardwareGlue.h"
@@ -11,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -377,6 +380,181 @@ void testAlsaHdmiPorts()
     CHECK(std::find(choices.begin(), choices.end(), "hdmi2") != choices.end());
 }
 
+// The Pi's 3.5 mm output needs a big buffer, however it is named; other cards take any.
+void testAlsaMinBuffer()
+{
+    namespace alsa = polypi::alsa;
+    const std::string root = tempDir(), proc = root + "/asound";
+    ::mkdir(proc.c_str(), 0777);
+    const std::string jack = "[Headphones     ]: bcm2835_headpho - bcm2835 Headphones\n                      bcm2835 Headphones\n";
+    const std::string hdmi = "[vc4hdmi        ]: vc4-hdmi - vc4-hdmi\n                      vc4-hdmi\n";
+    writeFile(proc + "/cards", " 0 " + jack + " 1 " + hdmi);
+    auto cards = alsa::listCards(proc, root + "/no-drm");
+    CHECK_EQ(cards.size(), size_t(2));
+    CHECK_EQ(alsa::minBufferFrames(alsa::resolvePcm("jack", cards), cards), 1152);
+    CHECK_EQ(alsa::minBufferFrames(alsa::resolvePcm("card:0", cards), cards), 1152);
+    for (const char* output : { "", "default", "hw:0", "plughw:0,0", "hw:Headphones", "default:CARD=Headphones",
+                                "bcm2835 Headphones:bcm2835 Headphones" })
+        CHECK_EQ(alsa::minBufferFrames(output, cards), 1152);
+    for (const char* output : { "hw:1", "plughw:1,0", "vc4-hdmi:MAI PCM i2s-hifi-0", "myplug" })
+        CHECK_EQ(alsa::minBufferFrames(output, cards), 0);
+    CHECK_EQ(alsa::minBufferFrames(alsa::resolvePcm("hdmi", cards), cards), 0);
+    // ALSA's default device is card 0: here HDMI.
+    writeFile(proc + "/cards", " 0 " + hdmi + " 1 " + jack);
+    cards = alsa::listCards(proc, root + "/no-drm");
+    CHECK_EQ(alsa::minBufferFrames("", cards), 0);
+    CHECK_EQ(alsa::minBufferFrames("hw:1", cards), 1152);
+    CHECK_EQ(alsa::minBufferFrames("", {}), 0);
+}
+
+// The sound queue follows what the card asks for in one go: up at once, down when a burst does not come again.
+void testQueueTarget()
+{
+    constexpr int64_t ms = 1'000'000;
+    polypi::QueueTarget q;
+    int64_t t = 1000 * ms;
+    // Requests of `frames` (in parts, as SdlAudio pulls them) every `periodMs` for `seconds`; how often the queue grew.
+    auto run = [&](std::initializer_list<int> parts, double periodMs, double seconds) {
+        int grew = 0;
+        for (const int64_t end = t + int64_t(seconds * 1e9); t < end; t += int64_t(periodMs * 1e6))
+        {
+            int i = 0;
+            for (int frames : parts)
+                grew += q.request(frames, t + 100'000 * i++) ? 1 : 0;
+        }
+        return grew;
+    };
+
+    // ALSA: SDL fills both periods at the start, then asks for one at a time.
+    q.reset(512);
+    CHECK_EQ(q.frames(), 640);
+    CHECK_EQ(run({ 512, 512 }, 11.6, 0.01), 1);
+    CHECK_EQ(q.frames(), 1152);
+    CHECK_EQ(run({ 512 }, 11.6, 1.9), 0);
+    CHECK_EQ(q.frames(), 1152);
+    CHECK_EQ(run({ 512 }, 11.6, 0.3), 0);
+    CHECK_EQ(q.frames(), 640);
+    CHECK_EQ(run({ 512 }, 11.6, 60), 0);
+    CHECK_EQ(q.frames(), 640);
+    CHECK_EQ(q.burst(), 512);
+    // An underrun of the card (both periods again): up at once, down again only after four times as long.
+    CHECK_EQ(run({ 512, 512 }, 11.6, 0.01), 1);
+    CHECK_EQ(q.frames(), 1152);
+    CHECK_EQ(run({ 512 }, 11.6, 7.8), 0);
+    CHECK_EQ(q.frames(), 1152);
+    CHECK_EQ(run({ 512 }, 11.6, 0.5), 0);
+    CHECK_EQ(q.frames(), 640);
+
+    // The Pi's 3.5 mm output: 1152 frames come as 1024 + 128.
+    q.reset(1152);
+    run({ 1024, 128, 1024, 128 }, 26.1, 0.02);
+    CHECK_EQ(q.frames(), 2432);
+    CHECK_EQ(run({ 1024, 128 }, 26.1, 3), 0);
+    CHECK_EQ(q.frames(), 1280);
+    CHECK_EQ(q.burst(), 1152);
+
+    // CoreAudio at 48 kHz: two requests in a row all the time - it never goes down.
+    q.reset(256);
+    CHECK_EQ(run({ 256, 256 }, 11.6, 60), 1);
+    CHECK_EQ(q.frames(), 640);
+
+    // A card that bursts every 5 s: a wrong step down costs a gap, so they get rare (2, 8, 32... s).
+    q.reset(256);
+    int grew = 0;
+    for (int i = 0; i < 120; ++i)
+        grew += run({ 256, 256 }, 5.8, 0.005) + run({ 256 }, 5.8, 5);
+    CHECK_EQ(grew, 2);
+    CHECK_EQ(q.frames(), 640);
+
+    // A very small buffer keeps two blocks to spare after a burst; the biggest one fits the ring.
+    q.reset(128);
+    run({ 128, 128 }, 2.9, 0.002);
+    run({ 128 }, 2.9, 5);
+    CHECK_EQ(q.frames(), 384);
+    q.reset(4096);
+    run({ 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024 }, 92.9, 1);
+    CHECK_EQ(q.frames(), polypi::QueueTarget::kMost);
+}
+
+// When a frame is heard, from SDL's requests alone, against a made-up ALSA card.
+void testCardClock()
+{
+    // The card plays at 44100 * (1 + ppm) and tells its position every stepMs; SDL looks every 5 ms and a bit and asks
+    // when a period is free. Returns the biggest error (ms) of heardNs() over the requests after `settle` seconds.
+    struct Card
+    {
+        int period;
+        double stepMs, ppm;
+        double startLateMs = 0; // from the first frame it gets until it plays
+        polypi::CardClock clock;
+        double t = 1000, started = 0; // ms
+        int64_t given = 0, base = 0, queued = 0; // frames: got, got before it (re)started, taken from the queue
+        uint32_t seed = 1;
+        double low = 0, high = 0;
+
+        double rate() const { return 44.1 * (1 + ppm / 1e6); }
+        int64_t held(double at) const
+        {
+            const double told = stepMs > 0 ? started + std::floor((at - started) / stepMs) * stepMs : at;
+            return given - base - int64_t(std::max(0.0, told - started) * rate());
+        }
+        void ask(bool settled, int silent = 0)
+        {
+            clock.request(int64_t(t * 1e6));
+            const double heard = started + (given - base) / rate();
+            const double error = clock.heardNs(queued) / 1e6 - heard;
+            if (settled)
+                low = std::min(low, error), high = std::max(high, error);
+            clock.took(period, silent);
+            given += period;
+            queued += period - silent;
+        }
+        void fill() // an empty card: both periods
+        {
+            started = t + startLateMs;
+            base = given;
+            ask(false);
+            t += 0.1;
+            ask(false);
+        }
+        void run(double seconds, double settle)
+        {
+            low = high = 0;
+            for (const double from = t; t < from + seconds * 1000;)
+            {
+                seed = seed * 1103515245 + 12345;
+                t += 5.05 + (seed >> 16) % 100 / 400.0;
+                if (2 * period - held(t) >= period)
+                    ask(t > from + settle * 1000);
+            }
+        }
+    };
+    // A card that tells its position in steps of 10 ms is rarely asked exactly when a period gets free: up to 1.7 ms late.
+    for (const double ppm : { 0.0, 80.0, -80.0 })
+        for (const double step : { 0.0, 10.0 })
+        {
+            Card c{ step > 0 ? 1152 : 512, step, ppm, step > 0 ? 6.0 : 0.0, {} };
+            c.clock.reset(c.period);
+            CHECK(!c.clock.known());
+            c.fill();
+            CHECK(c.clock.known());
+            c.run(60, 1.1);
+            CHECK(c.low > -3 && c.high < 3);
+            c.run(120, 0);
+            CHECK(c.low > -2 && c.high < 2);
+            // The card runs dry for 70 ms: right again a second later.
+            c.t += 70 + c.held(c.t) / c.rate();
+            c.fill();
+            c.run(30, 1.1);
+            CHECK(c.low > -3 && c.high < 3);
+            // The queue was short: 100 frames of silence put everything after them off.
+            c.t = c.started + (c.given - c.base - c.period) / c.rate() + 5;
+            c.ask(true, 100);
+            c.run(30, 0);
+            CHECK(c.low > -2 && c.high < 2);
+        }
+}
+
 } // namespace
 
 int main()
@@ -390,6 +568,9 @@ int main()
     testTimer();
     testAudioInterrupt();
     testAlsaHdmiPorts();
+    testAlsaMinBuffer();
+    testQueueTarget();
+    testCardClock();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

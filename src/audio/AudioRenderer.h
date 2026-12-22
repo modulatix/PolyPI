@@ -8,6 +8,9 @@
 // SDL-free: the device is SdlAudio (polypi), WavDevice (a file at the device's pace) or a test.
 #pragma once
 
+#include "audio/CardClock.h"
+#include "audio/QueueTarget.h"
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -43,6 +46,7 @@ struct AudioStats
     uint64_t heldFrames = 0;      // silence while the firmware held audio off (AudioNoInterrupts on load)
     uint64_t inputShortBlocks = 0; // input blocks the source could not fill
     int ringFrames = 0;           // fill level now
+    int minSpareFrames = 0;       // least left in the ring after a request since the last snapshot (0: it ran dry)
 };
 
 class AudioRenderer
@@ -69,11 +73,20 @@ class AudioRenderer
     void stop();
     bool running() const { return isRunning.load(); }
 
+    // A device that asks for a buffer as soon as it has room for one, and holds `frames` (of 44100 Hz) more at that
+    // moment (SDL on ALSA): with cardAsks() before each of its requests, MIDI goes out when the sound is heard
+    // (CardClock.h). Without them the device is taken to play a request at once. Before start().
+    void setCardHolds(int frames)
+    {
+        cardHolds = frames;
+        card.reset(frames);
+    }
+    void cardAsks(); // on the thread that calls pull()
     // Device side, any one thread: fills `frames` interleaved stereo frames, never blocks.
     void pull(int16_t* out, int frames);
 
     // Frames queued between the firmware and the device (ring target), for latency reports.
-    int ringTargetFrames() const { return target.load(); }
+    int ringTargetFrames() const { return target.frames(); }
     uint64_t underrunCount() const { return underruns.load(); }
     // Counters; the "max" values restart from zero after each call.
     AudioStats snapshot();
@@ -98,11 +111,11 @@ class AudioRenderer
     PlatformImpl* platform = nullptr;
     AudioInputSource* input = nullptr;
     Options options;
-    // Fill level the render thread keeps: the device buffer (or the largest request seen) + one block.
-    std::atomic<int> target{ 384 };
-    std::atomic<int> maxPull{ 0 };   // largest burst of requests (pulls less than 2 ms apart)
-    int burst = 0;                   // device thread only
-    int64_t lastPullNs = 0;          // device thread only
+    int64_t midiLeadNs() const; // from now until the next block is heard
+    CardClock card;
+    int cardHolds = 0;
+    QueueTarget target; // fill level the render thread keeps: the device's bursts of requests + one block
+    static_assert(QueueTarget::kBlockFrames == kBlockFrames && QueueTarget::kMost + kBlockFrames <= kRingFrames);
     std::atomic<uint64_t> adaptFrames{ 0 }; // silence while the queue grew to the device's burst size (first 2 s)
     int64_t startNs = 0;
     float currentGain = 1.0f;
@@ -123,6 +136,7 @@ class AudioRenderer
     std::atomic<uint64_t> underrunFrames{ 0 };
     std::atomic<uint64_t> heldFrames{ 0 };
     std::atomic<uint64_t> inputShortBlocks{ 0 };
+    std::atomic<int> minSpare{ kRingFrames };
     // for statusLine(): previous totals
     uint64_t lastBlocks = 0, lastRenderUs = 0, lastUnderruns = 0, lastHeld = 0;
 };

@@ -1,7 +1,7 @@
 # Sound in PolyPI
 
 How the Polyend Tracker CE firmware gets and gives sound in the port, why the threading is built this way, and how to
-check it. Code: `src/audio/AudioRenderer.*` (render thread and ring), `src/frontend/SdlAudio.*` (the sound card through
+check it. Code: `src/audio/AudioRenderer.*` (render thread and ring), `src/audio/QueueTarget.h` (how full the ring is kept), `src/audio/CardClock.h` (when a frame is heard, for MIDI), `src/frontend/SdlAudio.*` (the sound card through
 SDL3), `src/audio/AudioFiles.*` (the WAV "card" and file input), `src/platform/Sgtl5000Impl.*` (the codec),
 `src/core/support/InterruptLock.cpp` and `src/core/compat/polypi_irq.h` (critical sections); checks —
 `tests/unit/AudioTest.cpp`, `scripts/audio_check.sh`.
@@ -26,6 +26,15 @@ SDL3), `src/audio/AudioFiles.*` (the WAV "card" and file input), `src/platform/S
   delays the render thread, and the ring (the device buffer rounded up to 128, plus one block) absorbs it. With the default
   256-frame buffer the ring holds 384; if the device takes frames in bursts (CoreAudio at 48 kHz: two requests of 256 in a
   row every 10.7 ms), the ring's target grows by itself to burst + block (640 on the Mac, ≈ 14.5 ms + the device buffer).
+- The target goes back down when no burst that big came again for 2 s (`QueueTarget`). SDL fills both periods of an empty ALSA
+  buffer at the start, and that says nothing about the card: up to 0.2.0 the ring stayed at two periods + block for the whole
+  run. Measured on a Pi 2 with a demo song through the 3.5 mm output (buffer 1152): the ring was kept at 2432 frames and 1280 of
+  them were never needed (`spare`); now it is 1280, 26 ms less latency, full again before every request and without an underrun in
+  2 minutes. At a buffer of 512 it is 640 instead of 1152 (11.6 ms less; computed, not measured through HDMI). It does not go
+  below 384 after a burst, so a buffer of 128 keeps the queue it was tested with on the Pi 400.
+- After an underrun of the card SDL fills both periods again: the second one finds the ring short and gets up to a period of
+  silence (counted in `underruns`), the ring grows at once and goes back after 8 s, then 32 s and so on, four times longer
+  each time it proved wrong.
 - A card that does not run at 44100 (HDMI on a Pi is often 48 kHz) is resampled by SDL; PolyPI always produces 44100 Hz,
   int16, stereo.
 - `--audio` modes: `sdl` (default), `wav` (the file `--audio-file` at the card's pace — the same pipeline, for tests without
@@ -126,7 +135,7 @@ Nothing that blocks and could click: the device callback is only a memcpy from t
 | `input_device` | (default) | `--audio-input-device` | the same for the input |
 | `desktop_device`, `desktop_input_device` | (default) | `--audio-device`, `--audio-input-device` | used instead of `device` / `input_device` in a Linux desktop session (Wayland or X11): empty = the desktop's sound server (PipeWire, PulseAudio), which holds the cards, so `hdmi:` and `plughw:` would be busy |
 | `input` | `on` | `--audio-input`, `--no-audio-input` | capture from the input (Sample Rec, line-in monitor) |
-| `buffer` | `256` | `--audio-buffer` | device buffer in frames (32…4096) |
+| `buffer` | `256` | `--audio-buffer` | device buffer in frames (32…4096); the Pi's 3.5 mm output gets at least 1152 (below) |
 | `rt_priority` | `auto` (70) | — | the render thread's `SCHED_FIFO` priority (Linux), `off` or 1…99 |
 | `pin_core` | `-1` | — | Linux: the main loop and the render thread on one core (the interrupt model) |
 | `sdl_driver` | — | — | SDL audio driver (`alsa`, `pipewire`, `pulseaudio`…); empty: SDL's choice (the sound server where one runs, else ALSA), but a card by name (`hdmi`, `jack`…) always goes through ALSA |
@@ -143,7 +152,7 @@ counter in the log grows only while warming up.
 Every 10 s (and on exit):
 ```
 audio: 6894 blocks, load avg 0.6% max 6.2% (firmware meter avg 0% peak 5%), underruns 0 (+0),
-held by firmware 0.00 s (+0.00), max lock wait 0.22 ms, ring 640/640, device burst 512 frames
+held by firmware 0.00 s (+0.00), max lock wait 0.22 ms, ring 640/640 spare 128, device burst 512 frames
 ```
 - `load` — block time (input + `updateAudioBuffers`) against the 2.9 ms budget, average over 10 s and maximum;
   `firmware meter` — the firmware's own meter (`AUDIO_PERFORMANCE_INFO_ENABLED`, `Profiler`; the same one shows in
@@ -151,6 +160,9 @@ held by firmware 0.00 s (+0.00), max lock wait 0.22 ms, ring 640/640, device bur
 - `underruns` — how many times the card got no frames (the line turns into a warning when there were new ones in 10 s);
   `held by firmware` — silence while the firmware itself kept the sound off (project load).
 - `max lock wait` — the longest wait for a critical section of the main thread.
+- `ring` — frames queued now / kept queued, `spare` — the least left after a request of the card since the last line: much more
+  than a block means the queue is longer than it has to be, 0 that it ran dry. `device burst` — the most the card asked for in
+  one go lately.
 - At start: the device, its real rate and buffer, the latency, the render thread's priority.
 
 ## Priority on a Raspberry Pi
@@ -167,6 +179,47 @@ on the sound client's thread, which the server schedules itself: PolyPI leaves i
 real-time policy (`THREAD_TIME_CONSTRAINT_POLICY`: 2.9 ms period, up to 1 ms of work — like CoreAudio's I/O threads). With
 the user-interactive QoS alone the system sometimes pre-empted it for 4–16 ms in the middle of a block: "load" up to 559 %
 and occasional underruns on the demo projects; with the policy the worst block is ≤ 11 % and there are no underruns.
+
+## The Pi's 3.5 mm output
+The jack (`bcm2835 Headphones`, driver `snd_bcm2835`) is played by the VideoCore, which takes the sound in steps of 10 ms
+(~441 frames; the driver allows no ALSA period shorter than that) and wants more than ~17 ms queued before every step. SDL
+always opens an ALSA device with a buffer of two periods, a period being `[audio] buffer`, and writes when a whole period is
+free, so only one period is sure to be queued. Up to 0.2.0 a buffer of 512 frames (11.6 ms) therefore starved the card all the
+time. Measured on a Pi 2 (kernel 6.18, 2026-12-22) with a small ALSA program that writes silence the way SDL does, on an idle
+board, 6–7 s each:
+
+| Buffer (ALSA buffer: twice that) | ALSA underruns | Frames taken a second |
+|---|---|---|
+| 512 | 14 a second | 38906 (−11.8 %) |
+| 576 | 9 a second | 41574 (−5.7 %) |
+| 640 | 0 | 42680 (−3.2 %) |
+| 704 | 0 | 43558 (−1.2 %) |
+| 752 | 0 | 43840 (−0.6 %) |
+| 768, 832, 896, 1024 | 0 | 44082–44092 (exact) |
+
+Under PolyPI's load the card also skips a step now and then and takes two at once 15–20 ms later: up to 978 frames, 90–100
+times in 5 minutes with three streams open. Streams with different buffers saw it at the same moments, and SDL's thread was on
+time, so it comes from the card's side. 896 frames do not always survive that:
+
+| PolyPI playing a demo song | ALSA underruns |
+|---|---|
+| 512 | 391 in 30 s, the song 15 % slow (37400 frames a second) |
+| 896 | 1, 0 and 2 in three runs of 2 minutes |
+| 1152 | 0 in 5 minutes, 0 in another 2 |
+
+- PolyPI therefore opens this card with at least **1152 frames** (26 ms, nine blocks of 128): `alsa::minBufferFrames()`,
+  whether it is `jack`, `card:Headphones`, a device from SDL's list or ALSA's default device (card 0, where a console without
+  an HDMI screen ends up). The log says so, and F12 → Sound shows the buffer in use. A bigger `[audio] buffer` is kept; other
+  cards are not touched. The price is latency.
+- **No underrun is not enough**: from 640 to 752 ALSA reports nothing, but the card plays gaps and the song runs slow. The rate
+  a card really plays at is the difference in `blocks` between two status lines × 128 / the seconds between them.
+- PolyPI's `underruns` counter cannot see any of this: it counts the moments the render thread was late, and it never was.
+  ALSA's own underruns are the lines `ALSA lib pcm.c … underrun occurred` in the log.
+- It is neither PolyPI nor the power supply: `aplay` alone does the same on an idle board (`aplay -D
+  plughw:CARD=Headphones,DEV=0 -f S16_LE -r 44100 -c 2 -d 10 --period-size=512 --buffer-size=1024 /dev/zero`: 78 underruns,
+  with `--buffer-size=1536` none). The board's undervoltage flag (`vcgencmd get_throttled` = `0x50000`) only says it happened
+  since the boot; the kernel logged none during the runs.
+- Three or more shorter periods play cleanly on an idle board too (3 × 444 frames), but SDL offers no way to ask for them.
 
 ## Checks
 ```bash

@@ -4,7 +4,7 @@
 // MIDI clock timer (Timer::scheduleMidiClockUs: the clock pulse at its exact offset inside that block).
 // The render thread runs ahead of the sound card by the queued audio (ring + device buffer), so a
 // note sent "now" would be heard from the synth before the tracker's own sound. The router delays each
-// event by the lead of the block it belongs to: due = now + audio lead (a few ms). The clock timer
+// event by the lead of the block it belongs to: due = now + audio lead (AudioRenderer::midiLeadNs()). The clock timer
 // knows the planned time of its pulse and sets it for the callback (ScopedEventTime), so a pulse that
 // fires early (replaced by the next block's pulse) or late keeps its place on the time line.
 #pragma once
