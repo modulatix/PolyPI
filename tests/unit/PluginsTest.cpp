@@ -1,4 +1,4 @@
-// PolyPI's own synth engines (plugin files, src/plugins) and Sample Editor effects (src/native)
+// PolyPI's own synth engines and Sample Editor effects (plugin files, src/plugins)
 // with the firmware and the audio pipeline (AudioRenderer + a WAV file as the sound card, no SDL).
 //
 //   polypi_plugins_test <card dir> <out dir>
@@ -10,7 +10,7 @@
 //    generated WAV in its "Tape Sample" slot), the sequencer plays a 16-step line on it, and what the card
 //    got (<out>/output.wav) is checked per engine: not silent, not clipped (no sample at full scale).
 //    Each pass is also written to <out>/<engine>.wav. Engines of POLYPI_EXTRA_SYNTHS get the same pass each.
-// 3. Effects: every .ptfx stub the platform put into /System/Effects is loaded the way "Load Effect..."
+// 3. Effects: every effect file the platform put into /System/Effects is loaded the way "Load Effect..."
 //    does (PtfxManager::loadPluginFromPath), its parameters set to their defaults (file parameters get a
 //    generated WAV, text parameters their default text), and run over a test sample with the Sample
 //    Editor's engine (mtEffect::processSelection). Pass: loads, finishes, the result has sound and (for
@@ -21,6 +21,7 @@
 #include "PluginTestSupport.h"
 
 #include "audio/AudioFiles.h"
+#include "FileBrowser.h"
 #include "plugins/BundledPlugins.h"
 #include "plugins/PluginFile.h"
 #include "SdPaths.h"
@@ -41,10 +42,15 @@
 #include <cstddef>
 #include <cstring>
 #include <dirent.h>
+#include <fstream>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
 
+namespace polypi
+{
+const char* effectFileFilter(); // src/plugins/EffectPlugins.h, which would bring the SDK's own tracker_plugin.h
+}
 using namespace plugintest;
 
 namespace
@@ -241,7 +247,7 @@ int retypePatches(const std::string& dir, int from, int to)
 }
 
 // ---- 3. effects
-std::vector<std::string> listPtfx(FileSystem* fs, const std::string& cardDir)
+std::vector<std::string> listEffects(FileSystem* fs, const std::string& cardDir)
 {
     std::vector<std::string> out;
     const std::string dir = SdPaths::effectsDir(fs);
@@ -250,7 +256,7 @@ std::vector<std::string> listPtfx(FileSystem* fs, const std::string& cardDir)
         while (dirent* e = ::readdir(d))
         {
             const std::string n = e->d_name;
-            if (n.size() > 5 && n.substr(n.size() - 5) == ".ptfx")
+            if (FileBrowser::checkFilenameExtension(n.c_str(), polypi::effectFileFilter())) // as the browser does
                 out.push_back(dir + "/" + n);
         }
         ::closedir(d);
@@ -362,6 +368,17 @@ void runEffect(const std::string& path, int instr, const std::string& out)
         return;
     const PtfxHeader& h = PtfxManager::getActiveHeader();
     const bool generator = (h.flags & PTFX_FLAG_GENERATOR) != 0;
+    const std::string file = path.substr(path.rfind('/') + 1, path.size() - path.rfind('/') - 1 - std::strlen(polypi::effectFileFilter()));
+    {
+        // The browser reads the same header; dumped with the texts behind it for scripts/effect_header_check.py.
+        PtfxHeader again{};
+        EXPECT(PtfxLoader::readHeader(path.c_str(), again));
+        EXPECT(std::memcmp(&again, &h, sizeof(h)) == 0);
+        ::mkdir((out + "/fx-headers").c_str(), 0777);
+        std::ofstream dump(out + "/fx-headers/" + file + ".ptfx", std::ios::binary);
+        dump.write(reinterpret_cast<const char*>(&h), sizeof(h));
+        dump.write(reinterpret_cast<const char*>(PtfxLoader::getCodeBuffer()), h.code_size);
+    }
 
     FxResult res = processEffect(h, instr, false);
     bool tweaked = false;
@@ -370,8 +387,6 @@ void runEffect(const std::string& path, int instr, const std::string& out)
         tweaked = true; // neutral defaults: the output is the input
         res = processEffect(h, instr, true);
     }
-    std::string file = path.substr(path.rfind('/') + 1);
-    file = file.substr(0, file.size() - 5);
     writeWav(out + "/fx-" + file + ".wav", res.pcm);
     const Level lv = measure(res.pcm.data(), res.pcm.size());
     PLOG_I(kTag, "  %s: %u frames (input %u), %.0f ms, rms %.0f, peak %d, differs in %zu samples%s%s", name.c_str(),
@@ -408,6 +423,16 @@ int main(int argc, char** argv)
     if (!projectsMode)
         EXPECT(makeSamples(card + "/Samples"));
 
+    if (!projectsMode)
+    {
+        // An effect without code, as PolyPI 0.2.0 left it on the card: to be removed.
+        PtfxHeader old{};
+        old.magic = PTFX_MAGIC;
+        old.format_version = 1;
+        old.code_size = 4;
+        ::mkdir((card + "/System/Effects").c_str(), 0777);
+        std::ofstream(card + "/System/Effects/haas.ptfx", std::ios::binary).write(reinterpret_cast<const char*>(&old), sizeof(old)).write("\0\0\0", 4);
+    }
     Synth& synth = boot(card, out, "plugins-test.log");
 
     // ---- 1. engines
@@ -557,9 +582,10 @@ int main(int argc, char** argv)
         EXPECT(polypi::readWav(card + "/Samples/T8 Phrase.wav", gInput));
     }
     PtfxManager::initEffectList();
-    const std::vector<std::string> effects = listPtfx(platform().getFileSystem(), card);
+    const std::vector<std::string> effects = listEffects(platform().getFileSystem(), card);
     PLOG_I(kTag, "%zu effect files in %s", effects.size(), SdPaths::effectsDir(platform().getFileSystem()).c_str());
     EXPECT(effects.size() >= 11);
+    EXPECT(!platform().getFileSystem()->exists((SdPaths::effectsDir(platform().getFileSystem()) + "/haas.ptfx").c_str()));
     for (const std::string& path : effects)
         runEffect(path, 0, out);
 

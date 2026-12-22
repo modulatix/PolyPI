@@ -1,0 +1,122 @@
+--- a/core/effector/ptfx_loader.cpp
++++ b/core/effector/ptfx_loader.cpp
+@@ -11,6 +11,22 @@
+ 
+ extern uint8_t externalRamScratchBuff[];
+ 
++#ifdef PLATFORM_RPI
++// PolyPI: effects are modules of this platform, not Cortex-M code (src/plugins/EffectPlugins.cpp)
++namespace polypi
++{
++bool readEffectHeader(FileSystem& card, const char* path, PtfxHeader& out);
++bool loadEffect(FileSystem& card,
++                const char* path,
++                uint8_t* codeBuffer,
++                uint32_t codeBufferSize,
++                PtfxHeader& outHeader,
++                PtfxInitFunc& outInit,
++                PtfxSetParamFunc& outSetParam,
++                PtfxProcessBlockFunc& outProcessBlock);
++}
++#endif
++
+ static uint32_t s_secondarySampleFrames = 0;
+ static uint8_t s_secondarySampleChannels = 0;
+ static char s_selectedFilePaths[12][kMaxFilePathLen + 1]{};
+@@ -397,7 +413,7 @@ const PtfxHostApi* PtfxLoader::getHostApi()
+     return &s_ptfxHostApi;
+ }
+ 
+-#ifdef PLATFORM_IMX
++#if defined(PLATFORM_IMX) && !defined(PLATFORM_RPI)
+ static void cleanInvalidateDCache(void* addr, uint32_t size)
+ {
+     // SCB_BASE (0xE000ED00) + 0x270 = 0xE000EF70 (SCB->DCCIMVAC)
+@@ -418,6 +434,7 @@ static void cleanInvalidateDCache(void* addr, uint32_t size)
+ 
+ void PtfxLoader::syncInstructionCache([[maybe_unused]] void* addr, [[maybe_unused]] uint32_t size)
+ {
++#ifndef PLATFORM_RPI // PolyPI: no code is loaded into the buffer
+     asm volatile("dsb 0xf" ::: "memory");
+     asm volatile("isb 0xf" ::: "memory");
+ 
+@@ -451,6 +468,7 @@ void PtfxLoader::syncInstructionCache([[maybe_unused]] void* addr, [[maybe_unuse
+     asm volatile("dsb 0xf" ::: "memory");
+     asm volatile("isb 0xf" ::: "memory");
+ #endif
++#endif // !PLATFORM_RPI
+ }
+ 
+ bool PtfxLoader::readHeader(const char* filepath, PtfxHeader& outHeader)
+@@ -459,6 +477,10 @@ bool PtfxLoader::readHeader(const char* filepath, PtfxHeader& outHeader)
+     if (!filepath || !fs)
+         return false;
+ 
++#ifdef PLATFORM_RPI
++    return polypi::readEffectHeader(*fs, filepath, outHeader);
++#endif
++
+     auto [isOpen, fileHandle] = fs->openFile(filepath, FileSystem::FileOpenMode::kRead);
+     if (!isOpen)
+         return false;
+@@ -491,6 +513,11 @@ bool PtfxLoader::loadPlugin(const char* filepath,
+     if (!filepath || !fs)
+         return false;
+ 
++#ifdef PLATFORM_RPI
++    engine.getSdPlayer()->stop();
++    return polypi::loadEffect(
++      *fs, filepath, getCodeBuffer(), getMaxCodeSize(), outHeader, outInit, outSetParam, outProcessBlock);
++#else
+     auto [isOpen, fileHandle] = fs->openFile(filepath, FileSystem::FileOpenMode::kRead);
+     if (!isOpen)
+         return false;
+@@ -582,4 +609,5 @@ bool PtfxLoader::loadPlugin(const char* filepath,
+     outProcessBlock = reinterpret_cast<PtfxProcessBlockFunc>((base + outHeader.process_block_offset) | 0x1);
+ 
+     return true;
++#endif // !PLATFORM_RPI
+ }
+--- a/core/interface/sampleEditor/fSampleEdit.cpp
++++ b/core/interface/sampleEditor/fSampleEdit.cpp
+@@ -2788,15 +2788,30 @@ static void functSelectParameter(uint8_t button)
+     SE->showFrame();
+ }
+ 
++#ifdef PLATFORM_RPI
++namespace polypi
++{
++const char* effectFileFilter(); // ".armhf.effect" (src/plugins/EffectPlugins.cpp)
++}
++#endif
++
+ void cSampleEditor::openLoadEffectBrowser()
+ {
+     avoidStop = true;
+ 
+     GlobalFileBrowserConfig cfg;
+     cfg.mode = GlobalFileBrowserConfig::Mode::kLoadGenericFile;
++#ifdef PLATFORM_RPI
++    cfg.title = "Load Effect (.effect)"; // PolyPI: files for this platform (src/plugins/EffectPlugins.cpp)
++#else
+     cfg.title = "Load Effect (.ptfx)";
++#endif
+     cfg.initialDirectory = SdPaths::effectsDir(newFileManager.getFileSystem());
++#ifdef PLATFORM_RPI
++    cfg.extensionFilter = polypi::effectFileFilter();
++#else
+     cfg.extensionFilter = ".ptfx";
++#endif
+     cfg.confirmButtonLabel = "Load";
+     cfg.contextKey = "se_load_ptfx";
+     cfg.returnModule = this;
+@@ -2832,6 +2847,9 @@ void cSampleEditor::openLoadEffectBrowser()
+         PtfxHeader hdr{};
+         if (!PtfxLoader::readHeader(fullPath.c_str(), hdr))
+         {
++#ifdef PLATFORM_RPI
++            return "Damaged effect file";
++#endif
+             return "Invalid .ptfx plugin";
+         }
+ 

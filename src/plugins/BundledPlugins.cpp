@@ -3,9 +3,11 @@
 #include "platform/Log.h"
 #include "plugins/PluginFile.h"
 #include "SdPaths.h"
+#include "tracker_plugin.h"
 
 #include <algorithm>
 #include <climits>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -22,6 +24,11 @@ namespace
 {
 namespace fs = std::filesystem;
 constexpr const char* kTag = "plugins";
+
+bool endsWith(const std::string& s, const std::string& end)
+{
+    return s.size() > end.size() && s.compare(s.size() - end.size(), end.size(), end) == 0;
+}
 
 fs::path programFile()
 {
@@ -76,6 +83,19 @@ bool wantsOurs(FileSystem& card, const std::string& path, const std::vector<uint
     PLOG_I(kTag, "%s is not the one PolyPI comes with: left as it is", path.c_str());
     return false;
 }
+
+// "<effect>.ptfx" as PolyPI up to 0.2.0 wrote it: a header whose three functions all start at 0, and no code.
+void removeOldEffectFile(FileSystem& card, const std::string& path)
+{
+    PtfxHeader h{};
+    const std::vector<uint8_t> data = readCardFile(card, path, sizeof(h));
+    if (data.size() != sizeof(h))
+        return;
+    std::memcpy(&h, data.data(), sizeof(h));
+    if (h.magic == PTFX_MAGIC && h.init_offset == 0 && h.set_param_offset == 0 && h.process_block_offset == 0 &&
+        card.remove(path.c_str()))
+        PLOG_I(kTag, "%s removed: an effect without code from an earlier PolyPI", path.c_str());
+}
 } // namespace
 
 std::string bundledPluginsDir()
@@ -103,8 +123,9 @@ int installBundledPlugins(FileSystem& card, const std::string& from)
     {
         const fs::path source = it->path();
         const std::string name = source.filename().string();
-        const std::string suffix = pluginFileSuffix(PluginKind::kSynth);
-        if (name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+        const std::string synth = pluginFileSuffix(PluginKind::kSynth), effect = pluginFileSuffix(PluginKind::kEffect);
+        const bool isEffect = endsWith(name, effect);
+        if (!isEffect && !endsWith(name, synth))
             continue;
         std::ifstream in(source, std::ios::binary);
         const std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -116,13 +137,15 @@ int installBundledPlugins(FileSystem& card, const std::string& from)
             continue;
         }
         ++total;
-        const std::string dir = SdPaths::synthsDir(&card);
+        const std::string dir = isEffect ? SdPaths::effectsDir(&card) : SdPaths::synthsDir(&card);
         const std::string path = dir + "/" + name;
         if (!SdPaths::ensureDir(&card, dir))
         {
             PLOG_E(kTag, "cannot create %s on the card", dir.c_str());
             return written;
         }
+        if (isEffect)
+            removeOldEffectFile(card, dir + "/" + name.substr(0, name.size() - effect.size()) + ".ptfx");
         if (!wantsOurs(card, path, data))
             continue;
         if (writeCardFile(card, path, data))

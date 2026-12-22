@@ -144,7 +144,7 @@ class SdCardPage : public menu::Page
         action("Type a path...", [this](menu::Menu& m) { typePath(m); })
           .withHelp("Absolute, ~/..., or relative to the folder above.");
         action("Read the card again", [this](menu::Menu& m) { reinsert(m); })
-          .withHelp("Like taking it out and putting it back: new and changed synths in System/Synths are loaded.");
+          .withHelp("Like taking it out and putting it back: new and changed plugin files are found.");
         if (browseDir != "/")
             action("../", [this](menu::Menu&) { go(parentOf(browseDir), baseName(browseDir)); })
               .withHelp("Parent folder (Backspace).");

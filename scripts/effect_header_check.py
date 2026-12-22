@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""T8: compare the code-less .ptfx stubs PolyPI writes to <card>/System/Effects with what
-editor-fx-sdk/ptfx_builder.py would put into the header of the same effect (its own source parser
-and string table layout), field by field.
+"""Compares the headers and parameter texts PolyPI makes for its effects (src/plugins/EffectPlugins.cpp; dumped by
+polypi_plugins_test into <out>/fx-headers) with what editor-fx-sdk/ptfx_builder.py would put into the .ptfx of the
+same effect (its own source parser and string table layout), field by field.
 
-    python3 -I scripts/ptfx_stub_check.py <tracker-ce/editor-fx-sdk> <card>/System/Effects
+    python3 -I scripts/effect_header_check.py <tracker-ce/editor-fx-sdk> <out>/fx-headers
 """
 import sys, struct, os, importlib.util
 sdk, sd = sys.argv[1], sys.argv[2]

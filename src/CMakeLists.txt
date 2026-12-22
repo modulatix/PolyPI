@@ -1,14 +1,12 @@
 # PolyPI sources. Include root is src/: #include "midi/MidiRouter.h".
 #
 #   core/      the Polyend firmware as the static library tracker_core (+ compat/ shims, support/)
-#   native/    open-source Sample Editor effects, compiled into tracker_core
-#   plugins/   synth engines as plugin files: the loader, and the build of the files PolyPI comes with
+#   plugins/   synth engines and Sample Editor effects as plugin files: the loader, and the files PolyPI comes with
 #   ft81x/     software FT81x screen chip (library, no SDL, no firmware code)
 #   platform/ storage/ audio/ midi/ input/ config/   polypi_platform: Platform.h for Linux/macOS, no SDL
 #   frontend/  everything on SDL3: window/KMSDRM, audio device, keyboard, overlays, port menu
 #   app/       main(): options, configuration, boot and the main loop
 add_subdirectory(core)
-add_subdirectory(native)
 add_subdirectory(plugins)
 add_subdirectory(ft81x)
 
@@ -29,7 +27,6 @@ add_library(polypi_platform STATIC
   midi/MidiRouter.cpp
   midi/MidiTime.cpp
   midi/MidiVirtual.cpp
-  native/NativePlugins.cpp
   platform/ConfigManagerImpl.cpp
   platform/CrcCalculatorImpl.cpp
   platform/HardwareGlue.cpp

@@ -1,7 +1,6 @@
 #include "platform/PlatformImpl.h"
 
 #include "platform/Log.h"
-#include "native/NativePlugins.h"
 #include "plugins/BundledPlugins.h"
 
 #include <cstdlib>
@@ -54,12 +53,7 @@ void PlatformImpl::init()
     uartMidi.init();
     configManager.init(configBinPath);
     PLOG_I(kTag, "firmware config: %s", configManager.path().c_str());
-    fileSystem.setMountedHook(
-      [this](FileSystemImpl& fs)
-      {
-          polypi::installBundledPlugins(fs, pluginsDir);
-          polypi::installNativeEffectStubs(fs);
-      });
+    fileSystem.setMountedHook([this](FileSystemImpl& fs) { polypi::installBundledPlugins(fs, pluginsDir); });
     fileSystem.init(sdRoot);
 
     buttons.setActionCallback(SwitchGroup::kPress, onButtonPush);

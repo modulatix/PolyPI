@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -163,12 +164,28 @@ void testInstall(const fs::path& tmp, const Bytes& good, const std::string& name
     const fs::path from = tmp / "plugins", card = tmp / "card", onCard = card / "System/Synths" / name;
     writeFile(from / name, good);
     writeFile(from / "OTHER.otherplatform.synth", bytes("not for this program"));
+    const std::string effect = "haas" + pluginFileSuffix(PluginKind::kEffect);
+    writeFile(from / effect, withField(good, "KIND", "effect"));
+    // A real .ptfx of a Tracker's card (its functions are somewhere in the code) and one PolyPI 0.2.0 wrote.
+    Bytes hardware(472 + 64, 0), codeless(476, 0);
+    std::memcpy(hardware.data(), "PTFX\1", 5);
+    std::memcpy(codeless.data(), "PTFX\1", 5);
+    hardware[0x50] = 0x21;
+    const fs::path effects = card / "System/Effects";
+    writeFile(effects / "haas.ptfx", codeless);
+    writeFile(effects / "delay.ptfx", hardware);
     fs::create_directories(card);
     FileSystemImpl sd;
     sd.init(card.string());
 
-    CHECK(installBundledPlugins(sd, from.string()) == 1);
+    CHECK(installBundledPlugins(sd, from.string()) == 2);
     CHECK(readFile(onCard) == good);
+    CHECK(fs::exists(effects / effect));
+    CHECK(!fs::exists(effects / "haas.ptfx"));
+    CHECK(fs::exists(effects / "delay.ptfx"));
+    writeFile(effects / "haas.ptfx", hardware);
+    installBundledPlugins(sd, from.string());
+    CHECK(fs::exists(effects / "haas.ptfx"));
     CHECK(!fs::exists(card / "System/Synths/OTHER.otherplatform.synth"));
     CHECK(installBundledPlugins(sd, from.string()) == 0);
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Check of PolyPI's own synth engines (plugin files) and Sample Editor effects.
+# Check of PolyPI's own synth engines and Sample Editor effects (plugin files), and of building one.
 #
 #   scripts/plugins_check.sh [--build DIR] [--out DIR] [--projects CARD]
 #
 # 1. polypi_plugins_test on a fresh card: the synth list is exactly CHIP, OXIDE and the engines of
 #    POLYPI_EXTRA_SYNTHS; notes of each engine (and OXIDE with a sample) through the sequencer into a WAV "sound card": not silent, not clipped;
-#    every effect stub in /System/Effects loaded like "Load Effect..." and applied to a test sample.
+#    every effect in /System/Effects loaded like "Load Effect..." and applied to a test sample.
 # 2. An author's way: sdk/build_plugin.sh of the build tree builds the SDK's simple_sine.c, its file goes onto the card
 #    of a running polypi, F12 > "Read the card again" loads it (a window opens for a few seconds).
 #    What can go wrong with such files is in ctest (polypi_synth_files_test, polypi_plugin_file_tests).
-# 3. scripts/ptfx_stub_check.py: the stub headers match what editor-fx-sdk/ptfx_builder.py would write.
+# 3. scripts/effect_header_check.py: the effects' headers match what editor-fx-sdk/ptfx_builder.py would write.
 # 4. --projects CARD: opens every project in CARD/Projects (on a copy) and plays its song a few seconds,
 #    with a table of the synth parts the patterns use and whether their saved engine is available
 #    (plus the test's own project with a synth part saved on ACD).
@@ -56,8 +56,8 @@ wait $pid || { tail -20 "$A/polypi.log" >&2; echo "FAIL: polypi ($A/polypi.log)"
 grep -E "synths +SINE \(Simple Sine\) from" "$A/polypi.log" | sed 's/^\[[^]]*\] I synths */  loaded: /' ||
   { echo "FAIL: SINE was not found on the card ($A/polypi.log)" >&2; exit 1; }
 
-echo "== .ptfx stub headers vs ptfx_builder.py"
-python3 -I "$ROOT/scripts/ptfx_stub_check.py" "$ROOT/external/tracker-ce/editor-fx-sdk" "$OUT/sd/System/Effects" | sed 's/^/  /'
+echo "== effect headers vs ptfx_builder.py"
+python3 -I "$ROOT/scripts/effect_header_check.py" "$ROOT/external/tracker-ce/editor-fx-sdk" "$OUT/test/fx-headers" | sed 's/^/  /'
 
 if [ -n "$PROJECTS" ]; then
   echo "== projects in $PROJECTS (a copy; 5 s each)"

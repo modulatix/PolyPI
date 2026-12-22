@@ -22,17 +22,17 @@ if [ -z "$SRC" ]; then
 fi
 
 mkdir -p "$DEST/tracker-ce"
-# --checksum: files that did not change keep their time stamps, and the plugins are not built again.
-rsync -a --checksum --delete --exclude /tracker-ce --exclude .DS_Store "$ROOT/sdk/" "$DEST/"
+# By content and without times: files that did not change are not touched, and the plugins are not built again.
+rsync -rlp --checksum --delete --exclude /tracker-ce --exclude .DS_Store "$ROOT/sdk/" "$DEST/"
 # Of util/3rdparty only what the synth headers use: Boost is here for container/static_vector.hpp.
 keep=(/LICENSE /synth/ '/synth/include/***' '/synth/config/***'
   /util/ '/util/include/***' /util/3rdparty/ /util/3rdparty/enum_util.h '/util/3rdparty/tiny/***'
-  '/util/3rdparty/constexpr-string/***' /util/3rdparty/fmt/ '/util/3rdparty/fmt/*.h' /util/3rdparty/boost/
+  /util/3rdparty/fmt/ '/util/3rdparty/fmt/*.h' /util/3rdparty/fmt/LICENSE.rst /util/3rdparty/boost/
   /synth-plugin-sdk/ /editor-fx-sdk/ /editor-fx-sdk/tracker_plugin.h '/editor-fx-sdk/effects/***')
 for d in config container core detail intrusive move predef; do keep+=("/util/3rdparty/boost/$d/***"); done
 for f in assert config cstdint static_assert version; do keep+=("/util/3rdparty/boost/$f.hpp"); done
 for d in include engines examples; do keep+=("/synth-plugin-sdk/$d/***"); done
 rules=()
 for k in "${keep[@]}"; do rules+=(--include "$k"); done
-rsync -a --checksum --delete --delete-excluded "${rules[@]}" --exclude '*' "$SRC/" "$DEST/tracker-ce/"
+rsync -rlp --checksum --delete --delete-excluded "${rules[@]}" --exclude '*' "$SRC/" "$DEST/tracker-ce/"
 echo "make_plugin_sdk: $DEST ready"

@@ -1,4 +1,4 @@
-# Making synths for PolyPI
+# Making synths and effects for PolyPI
 
 A synth is one file in the card's `System/Synths` folder. You build it from the same sources as a `.psyn` for the
 hardware (Polyend's synth plugin SDK), copy it to the card, and PolyPI lists it and plays it. PolyPI itself is not
@@ -76,6 +76,14 @@ What to keep in mind here:
 - `new` and `malloc` use the computer's memory, `slot_alloc` the 1.9 MB pool of the hardware.
 - Never allocate or read files while rendering audio.
 - A type id of its own is safer than `0`: with `0` the number depends on which other synths are on the card.
+
+## Sample Editor effects
+An effect is a `.c` file as in Polyend's `editor-fx-sdk` (`tracker-ce/editor-fx-sdk/effects` has eleven): `// PTFX_NAME: ...`
+comments, `PLUGIN_PARAMS`, `plugin_init`, `plugin_set_param`, `plugin_process_block`. The same tool builds it:
+```sh
+polypi-build-plugin --card ~/PolyPI my_effect.c    # -> ~/PolyPI/System/Effects/my_effect.armhf.effect
+```
+It is in the Sample Editor's list under *Load Effect...*, at once, without reading the card again.
 
 ## When it does not show up
 PolyPI skips a file it cannot use and says why in its log (`journalctl -t polypi` on a Pi, `~/Library/Logs/PolyPI.log`

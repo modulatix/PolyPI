@@ -1,10 +1,14 @@
-# Synth engines as plugin files (docs/plugins.md): the loader, compiled into tracker_core, whose PsynLoader calls
-# it (patch 0007), and the files themselves, built by the authors' own tool, sdk/build_plugin.sh, with the SDK
-# that the packages carry. They land in build/<preset>/plugins; the program puts them on the card.
-set(_loader_sources PluginFile.cpp PluginModule.cpp SynthPlugins.cpp)
+# Synth engines and Sample Editor effects as plugin files (docs/plugins.md): the loader, compiled into tracker_core,
+# whose PsynLoader and PtfxLoader call it (patches 0007, 0008), and the files themselves, built by the authors' own
+# tool, sdk/build_plugin.sh, with the SDK that the packages carry. They land in build/<preset>/plugins; the program
+# puts them on the card.
+set(_loader_sources EffectPlugins.cpp PluginFile.cpp PluginModule.cpp SynthPlugins.cpp)
 list(TRANSFORM _loader_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 set_source_files_properties(${_loader_sources} TARGET_DIRECTORY tracker_core PROPERTIES
   INCLUDE_DIRECTORIES "${POLYPI_SYNTH_INCLUDES};${CMAKE_SOURCE_DIR}/src;${CMAKE_SOURCE_DIR}/sdk/include")
+# The firmware's Platform.h and, before core's older copy of it, the effect SDK's tracker_plugin.h (PluginParam).
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/EffectPlugins.cpp" TARGET_DIRECTORY tracker_core PROPERTIES
+  INCLUDE_DIRECTORIES "${TRACKER_ROOT}/editor-fx-sdk;${TRACKER_ROOT}/core/include;${TRACKER_ROOT}/core/source;${COMPAT_DIR};${TRACKER_ROOT}/core/config;${CMAKE_SOURCE_DIR}/src;${CMAKE_SOURCE_DIR}/sdk/include")
 target_sources(tracker_core PRIVATE ${_loader_sources})
 target_link_libraries(tracker_core PUBLIC ${CMAKE_DL_LIBS})
 
@@ -63,6 +67,11 @@ endfunction()
 
 polypi_plugin(CHIP.${PLUGIN_PLATFORM}.synth "${PLUGIN_SDK_DIR}/synths/chip")
 polypi_plugin(OXIDE.${PLUGIN_PLATFORM}.synth "${PLUGIN_SDK_DIR}/synths/oxide")
+file(GLOB _effects CONFIGURE_DEPENDS "${PLUGIN_SDK_DIR}/tracker-ce/editor-fx-sdk/effects/*.c")
+foreach(_fx IN LISTS _effects)
+  get_filename_component(_id "${_fx}" NAME_WE)
+  polypi_plugin(${_id}.${PLUGIN_PLATFORM}.effect "${_fx}")
+endforeach()
 set(POLYPI_EXTRA_SYNTHS "" CACHE STRING "Folders of more synths to build along with PolyPI's own (each with a psyn.conf)")
 foreach(_dir IN LISTS POLYPI_EXTRA_SYNTHS)
   get_filename_component(_dir "${_dir}" ABSOLUTE)
