@@ -178,6 +178,10 @@ governor: `/etc/default/polypi` (`POLYPI_ARGS`, `POLYPI_GOVERNOR`).
 - A frame of the emulated screen takes 11–12 ms on 4 threads (the goal was < 8 ms), bound by memory bandwidth.
   Room left: redrawing only the changed areas, presenting without a copy through vc4.
 
+- **Synths** (rendering alone, 8 voices, the most the firmware allows, init patches): CHIP 19 % of one core, OXIDE 29 %. As
+  plugin files they cost what they did linked into the program, and sound the same bit for bit. Loading one takes 3–9 ms.
+  Building one on the board itself with `polypi-build-plugin` (GCC 14): 2 s for a small one in C, about a minute for PolyD.
+
 ## Pi 400 (Cortex-A72 1.8 GHz, 4 GB, `rpi-arm64`)
 Raspberry Pi OS 13 trixie with desktop, kernel 6.18; checked through the HDMI grabber, `journalctl -t polypi` and the
 card copy (`--audio-file`). Pictures: `docs/screenshots/pi400-*.png`.

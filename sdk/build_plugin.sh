@@ -49,6 +49,9 @@ done
   die "the SDK's headers are missing in $TRACKER (in a PolyPI source tree: scripts/make_plugin_sdk.sh DIR, then DIR/build_plugin.sh)"
 command -v "$CC" >/dev/null || die "no C compiler ($CC): install one, or name it in CC"
 
+CLANG=0
+if "$CC" --version 2>/dev/null | grep -qi clang; then CLANG=1; fi
+
 # ---- the platform and its flags. The CPUs are the oldest ones PolyPI itself supports.
 if [ -z "$PLATFORM" ]; then
   machine="$("$CC" -dumpmachine)"
@@ -83,7 +86,8 @@ for d in synth-plugin-sdk/include synth/include synth/config util/include util/3
   SYNTH+=(-isystem "$TRACKER/$d")
 done
 CXX20=(-std=gnu++20 -fno-exceptions -fno-rtti -include polypi_synth_prefix.h)
-if "$CXX" --version 2>/dev/null | grep -qi clang; then
+[ "$PLATFORM" != armhf ] || [ "$CLANG" = 1 ] || SYNTH+=(-mfp16-format=ieee) # GCC's __fp16, which clang always has
+if [ "$CLANG" = 1 ]; then
   # clang 16-19 take a check in util/3rdparty/enum_util.h for an error; later ones do not know the option.
   CXX20+=(-Wno-enum-constexpr-conversion -Wno-unknown-warning-option -Wno-inconsistent-missing-override)
 fi

@@ -1,8 +1,9 @@
 # Making synths and effects for PolyPI
 
 A synth is one file in the card's `System/Synths` folder. You build it from the same sources as a `.psyn` for the
-hardware (Polyend's synth plugin SDK), copy it to the card, and PolyPI lists it and plays it. PolyPI itself is not
-rebuilt. The difference from the hardware: a `.psyn` is Cortex-M7 machine code, PolyPI needs a build for the computer
+hardware (Polyend's synth plugin SDK), copy it to the card, and PolyPI lists it and plays it, much like a DAW does with
+its AU and VST instruments. PolyPI itself is not rebuilt, you need no source code of it, and a file you built goes on
+working in later releases while their plugin interface has the same number (`API` in the file, now 1). The difference from the hardware: a `.psyn` is Cortex-M7 machine code, PolyPI needs a build for the computer
 it runs on, `<CODE_NAME>.<platform>.synth`:
 
 | Platform | For |
@@ -15,7 +16,7 @@ it runs on, `<CODE_NAME>.<platform>.synth`:
 Files for several platforms, and the `.psyn` for a Tracker, can lie on one card side by side: each takes its own.
 
 ## From source to sound
-1. **A compiler.** Raspberry Pi OS, Debian, Ubuntu: `sudo apt install g++` (GCC 12 or later); macOS:
+1. **A compiler.** Raspberry Pi OS, Debian, Ubuntu: `sudo apt install g++` (tried with GCC 14 of Raspberry Pi OS 13); macOS:
    `xcode-select --install`.
 2. **This SDK.** The PolyPI packages carry it, so it fits the installed version:
 
@@ -26,7 +27,7 @@ Files for several platforms, and the `.psyn` for a Tracker, can lie on one card 
    | the Mac app | `/Applications/PolyPI.app/Contents/Resources/sdk/build_plugin.sh` |
    | a PolyPI source tree | `scripts/make_plugin_sdk.sh ~/polypi-sdk`, then `~/polypi-sdk/build_plugin.sh` |
 
-3. **Try it** with the SDK's smallest example, plain C (`SDK` is the folder of the tool; `/usr/share/polypi/sdk` for the
+3. **Try it** with the smallest example, plain C (`SDK` is the folder of the tool; `/usr/share/polypi/sdk` for the
    package), straight onto the card, which is `~/PolyPI` unless you changed it:
    ```sh
    polypi-build-plugin --card ~/PolyPI /usr/share/polypi/sdk/synths/simple_sine
@@ -67,12 +68,14 @@ polypi-build-plugin --card ~/PolyPI my-synth      # or: -o DIR for another folde
 
 The code is what the hardware takes: `PSYN_REGISTER_CPP_VOICE(MyVoice)` in one C++ file, or `psyn_plugin_entry()` in
 plain C. Polyend's tutorial is `docs/custom_synth_sdk.md` in the tracker-ce repository; here in `tracker-ce/` are its
-headers and three engines to start from (`synths/` has their `psyn.conf`): CHIP, OXIDE (with a sample slot) and
-`simple_sine.c`. For a Tracker, build the same sources with the SDK's own `Makefile` (`arm-none-eabi-g++`).
+headers and two full engines, CHIP and OXIDE (with a sample slot); `synths/` has their `psyn.conf`. The folder to copy and start
+from is `synths/simple_sine`, plain C. For a Tracker, build the same sources with the SDK's own `Makefile` (`arm-none-eabi-g++`).
 
 What to keep in mind here:
 - C++20 without exceptions and RTTI, and `-ffast-math`, as on the hardware. The C and C++ libraries are there in full.
 - `sizeof(void*)` is 8 on most platforms. Pointers do not fit into an `int`.
+- A voice *writes* its block in `voice_render_audio()`, silence too. The buffers are not cleared for it and hold an earlier
+  block: adding to them builds up into a roar. Polyend's own `simple_sine.c` does that, the copy in `synths/` does not.
 - `new` and `malloc` use the computer's memory, `slot_alloc` the 1.9 MB pool of the hardware.
 - Never allocate or read files while rendering audio.
 - A type id of its own is safer than `0`: with `0` the number depends on which other synths are on the card.
