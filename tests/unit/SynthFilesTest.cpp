@@ -1,14 +1,15 @@
 // A synth author's day: plugin files on the card come, change, break and go, with the firmware running.
 //
-//   polypi_synth_files_test <card dir> <out dir> <folder with SINE's plugin file> [--reopen]
+//   polypi_synth_files_test <card dir> <out dir> <folder with the test plugins> [--reopen]
 //
 // First run, on a card without a single engine (PolyPI's own are kept away):
 //   1. only files that cannot be used - for another platform, another interface version, half copied, zeroes at the
 //      end, a hardware .psyn, noise, a module without a synth in it: no engine, one log line for each, no crash;
 //   2. SINE is copied to the card and the card looked through again: listed, plays;
 //   3. its file is replaced while the part plays: the new one plays;
-//   4. its file is damaged, then removed while in use: goes on playing;
-//   5. a project with the part on SINE is saved.
+//   4. a synth built with an older SDK (tests/plugins/older_synth.c) plays;
+//   5. SINE's file is damaged, then removed while in use: goes on playing;
+//   6. a project with the part on SINE is saved.
 // --reopen, a new start without SINE, with PolyPI's own engines: the project opens on the first engine there is.
 #include "PluginTestSupport.h"
 
@@ -18,6 +19,7 @@
 #include "mtSequencer.h"
 #include "mtStructs.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -44,10 +46,10 @@ void writeFile(const fs::path& path, const std::string& data)
 }
 
 // The plugin file with another header line and (if given) another module, SIZE and CKSUM made right.
-std::string changed(const std::string& file, const std::string& key, const std::string& value, const char* module = nullptr)
+std::string changed(const std::string& file, const std::string& key, const std::string& value, const std::string* module = nullptr)
 {
     const size_t body = file.find("\n\n") + 2;
-    std::string head = file.substr(0, body), payload = module != nullptr ? module : file.substr(body);
+    std::string head = file.substr(0, body), payload = module != nullptr ? *module : file.substr(body);
     auto put = [&head](const std::string& k, const std::string& v)
     {
         const size_t at = head.find("\n" + k + " = ") + 1;
@@ -76,7 +78,16 @@ bool logged(const std::string& out, const char* file, const char* why)
     return lines == 1;
 }
 
-void firstRun(const std::string& card, const std::string& out, const std::string& sine)
+// A sine that is as high as it is low: a voice that adds to its buffers instead of writing them gets an offset
+// first and ends in a roar.
+void playSine(const char* label, const std::string& out, double seconds)
+{
+    const Level lv = playEngine(label, out, seconds);
+    PLOG_I(kTag, "%s: offset %.0f", label, lv.mean);
+    EXPECT(std::abs(lv.mean) < lv.rms / 20);
+}
+
+void firstRun(const std::string& card, const std::string& out, const std::string& sine, const std::string& olderModule)
 {
     const fs::path synths = fs::path(card) / "System/Synths";
     const std::string suffix = polypi::pluginFileSuffix(polypi::PluginKind::kSynth);
@@ -85,11 +96,12 @@ void firstRun(const std::string& card, const std::string& out, const std::string
     writeFile(synths / ("SINE." + other + ".synth"), changed(sine, "PLATFORM", other));
     writeFile(synths / "OLDAPI.synth", changed(sine, "API", "99"));
     writeFile(synths / "HALF.synth", sine.substr(0, sine.size() / 2));
-    writeFile(synths / "ZEROES.synth", sine.substr(0, sine.size() - 5000) + std::string(5000, '\0'));
+    writeFile(synths / "ZEROES.synth", sine.substr(0, sine.size() - sine.size() / 4) + std::string(sine.size() / 4, '\0'));
     writeFile(synths / "NOISE.synth", "\x7f"
                                       "ELF and nothing else");
     writeFile(synths / "EMPTY.synth", "");
-    writeFile(synths / "NOCODE.synth", changed(sine, "CODE_NAME", "NOCODE", "this is no module"));
+    const std::string noModule = "this is no module";
+    writeFile(synths / "NOCODE.synth", changed(sine, "CODE_NAME", "NOCODE", &noModule));
     writeFile(synths / "._SINE.synth", "macOS metadata on a FAT card");
     writeFile(synths / "REAL.psyn", "PSYN" + std::string(200, '\x01')); // Cortex-M code of a Tracker's card
 
@@ -116,7 +128,7 @@ void firstRun(const std::string& card, const std::string& out, const std::string
     EXPECT(id == 100); // the first dynamic id
     EXPECT(logged(out, "HALF.synth", "damaged")); // still one line, not one per look
     EXPECT(selectEngine(synth, id));
-    playEngine("SINE", out, 2.0);
+    playSine("SINE", out, 2.0);
 
     // A new build over the old one, while notes sound.
     mtProject.values.globalTempo = 120.0f;
@@ -128,19 +140,29 @@ void firstRun(const std::string& card, const std::string& out, const std::string
     sequencer.stop();
     EXPECT(readFile(out + "/synth-files.log").find("SINE (Second Build) from") != std::string::npos);
     EXPECT(engineId(synth, "SINE") == id);
-    playEngine("SINE-second", out, 2.0);
+    playSine("SINE-second", out, 2.0);
 
-    writeFile(file, sine.substr(0, 9000));
+    // Built with an older SDK: its function table is shorter, and its header promises what the table does not have.
+    const std::string older = changed(changed(sine, "CODE_NAME", "OLDER", &olderModule), "HAS_VOICE_TICK_IDLE", "1");
+    writeFile(synths / ("OLDER" + suffix), older);
+    synth.rescanPlugins();
+    EXPECT(selectEngine(synth, engineId(synth, "OLDER")));
+    playEngine("OLDER", out, 2.0);
+    EXPECT(!synth.randomizePatch(kPart));
+    fs::remove(synths / ("OLDER" + suffix));
+    EXPECT(selectEngine(synth, id));
+
+    writeFile(file, sine.substr(0, sine.size() / 2));
     synth.rescanPlugins();
     EXPECT(logged(out, ("SINE" + suffix).c_str(), "damaged"));
-    playEngine("SINE-file-damaged", out, 1.0);
+    playSine("SINE-file-damaged", out, 1.0);
 
     EXPECT(newFileManager.saveProject(kProjects, kProject));
     const uint8_t saved = waitFileManager("save project");
     EXPECT(saved == fmSaveEnd || saved == fmIdle);
     fs::remove(file);
     synth.rescanPlugins();
-    playEngine("SINE-file-gone", out, 1.0);
+    playSine("SINE-file-gone", out, 1.0);
 }
 
 void reopen(const std::string& card, const std::string& out)
@@ -163,13 +185,14 @@ int main(int argc, char** argv)
 {
     if (argc < 4)
     {
-        std::fprintf(stderr, "usage: %s <card dir> <out dir> <folder with SINE's plugin file> [--reopen]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <card dir> <out dir> <folder with the test plugins> [--reopen]\n", argv[0]);
         return 2;
     }
     const std::string card = argv[1], out = argv[2];
     if (argc > 4 && std::strcmp(argv[4], "--reopen") == 0)
         reopen(card, out);
     else
-        firstRun(card, out, readFile(argv[3] + ("/SINE" + polypi::pluginFileSuffix(polypi::PluginKind::kSynth))));
+        firstRun(card, out, readFile(argv[3] + ("/SINE" + polypi::pluginFileSuffix(polypi::PluginKind::kSynth))),
+                 readFile(argv[3] + std::string("/older_synth.module")));
     finish();
 }

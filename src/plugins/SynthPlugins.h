@@ -15,9 +15,9 @@ namespace polypi
 // file's own, and the file's checksum in place of the code, so a rescan notices a replaced file.
 std::unique_ptr<polysynth::FileSystem> makeSynthPluginsFileSystem(std::unique_ptr<polysynth::FileSystem> cardFolder);
 
-// PsynLoader loads an engine's "image": the entry function of a freshly loaded module, nullptr if it cannot be
-// loaded (logged)...
-PsynEntryFn loadSynthPlugin(const char* codeName);
+// PsynLoader loads an engine's "image": loads the module afresh and calls its entry function. The table of its
+// functions is good until unloadSynthPlugin(); nullptr if it cannot be loaded (logged)...
+const PsynPluginApi* loadSynthPlugin(const char* codeName, const PsynHostApi* host);
 // ...and drops it: no voices left, the image is evicted or the file was replaced.
 void unloadSynthPlugin(const char* codeName);
 

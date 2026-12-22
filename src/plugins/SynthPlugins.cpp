@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstring>
 #include <map>
 #include <set>
@@ -27,6 +28,20 @@ namespace polypi
 namespace
 {
 const char* kTag = "synths";
+
+// The interface as the first plugin files were built with it. A newer SDK may add functions at the end of the
+// tables; if one of these fails after moving to another firmware release, the old files would call the wrong
+// function: give the new interface a number of its own (PSYN_API_VERSION, API in the files).
+constexpr size_t kPointer = sizeof(void*);
+static_assert(PSYN_API_VERSION == 1);
+static_assert(offsetof(PsynHostApi, slot_alloc) == (kPointer == 8 ? 16 : 12));
+static_assert(offsetof(PsynHostApi, free_wav_file) == offsetof(PsynHostApi, slot_alloc) + 17 * kPointer);
+static_assert(offsetof(PsynPluginApi, randomize_patch) == 18 * kPointer);
+static_assert(sizeof(PsynMidiEvent) == 8 && sizeof(PsynVoiceContext) == 8 && sizeof(PsynLayoutElement) == 4);
+static_assert(sizeof(PsynSampleData) == kPointer + (kPointer == 8 ? 16 : 12));
+static_assert(sizeof(PsynParamDesc) == (kPointer == 8 ? 32 : 24) && sizeof(PsynMacroModDesc) == 8);
+static_assert(sizeof(PsynMacroDesc) == (kPointer == 8 ? 80 : 72) && sizeof(PsynSampleSlotDesc) == 2 * kPointer + (kPointer == 8 ? 8 : 4));
+static_assert(sizeof(PolypiSynth) == 8 + kPointer);
 
 struct SynthPlugin
 {
@@ -156,7 +171,7 @@ class SynthPluginsFileSystem final : public polysynth::FileSystem
 
     void createFolder(const std::string& path) override { card->createFolder(path); }
 
-    PsynEntryFn load(const std::string& code)
+    const PsynPluginApi* load(const std::string& code, const PsynHostApi* host)
     {
         for (auto& p : plugins)
         {
@@ -169,13 +184,18 @@ class SynthPluginsFileSystem final : public polysynth::FileSystem
             if (!module)
                 module = openPlugin(p.file, header, why);
             const PolypiSynth* synth = module ? exportedSynth(*module, why) : nullptr;
-            if (synth == nullptr)
+            const PsynPluginApi* api = synth != nullptr ? synth->entry(host) : nullptr;
+            if (api == nullptr)
             {
-                skip(p.file, why, LogLevel::kWarn);
+                skip(p.file, why.empty() ? "its psyn_plugin_entry() returned nothing" : why, LogLevel::kWarn);
                 return nullptr;
             }
-            running[code] = std::move(module);
-            return synth->entry;
+            // An engine built with an older SDK has a shorter table: the functions it does not know are null.
+            Running& r = running[code];
+            r.module = std::move(module);
+            r.api = {};
+            std::memcpy(&r.api, api, std::min(sizeof(r.api), size_t(synth->pluginApiSize)));
+            return &r.api;
         }
         return nullptr;
     }
@@ -183,6 +203,11 @@ class SynthPluginsFileSystem final : public polysynth::FileSystem
     void unload(const std::string& code) { running.erase(code); }
 
   private:
+    struct Running
+    {
+        std::unique_ptr<PluginModule> module;
+        PsynPluginApi api;
+    };
     struct OpenFile
     {
         std::vector<uint8_t> data; // a copy: a rescan may replace the plugin while it is open
@@ -301,7 +326,7 @@ class SynthPluginsFileSystem final : public polysynth::FileSystem
     std::unique_ptr<polysynth::FileSystem> card;
     std::vector<SynthPlugin> plugins;
     std::vector<std::string> names; // behind the views listFiles() returns
-    std::map<std::string, std::unique_ptr<PluginModule>> running;
+    std::map<std::string, Running> running;
     std::set<std::string> reported;
 };
 
@@ -315,9 +340,9 @@ std::unique_ptr<polysynth::FileSystem> makeSynthPluginsFileSystem(std::unique_pt
     return fs;
 }
 
-PsynEntryFn loadSynthPlugin(const char* codeName)
+const PsynPluginApi* loadSynthPlugin(const char* codeName, const PsynHostApi* host)
 {
-    return gSynths != nullptr && codeName != nullptr ? gSynths->load(codeName) : nullptr;
+    return gSynths != nullptr && codeName != nullptr ? gSynths->load(codeName, host) : nullptr;
 }
 
 void unloadSynthPlugin(const char* codeName)

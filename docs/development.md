@@ -129,7 +129,8 @@ The submodule follows upstream release tags (`gh release list --repo polyend/tra
 that no longer applies stops `scripts/prepare_tracker.sh`. Refresh it against `build/<preset>/tracker-src` keeping CRLF,
 drop it if upstream now has the fix, adapt `src/core/compat`, `src/core/support` and the source lists in
 `src/core/CMakeLists.txt`, build all three presets, run `ctest --preset host` and `scripts/layout_audit.py` (no plain-data
-record may differ), then the checks below. The firmware version comes from `version.mk` by itself. Update the pinned
+record may differ), then the checks below. A failing `static_assert` in `src/plugins` means that the plugin interface
+changed: `plugins.md`, "The interface". The firmware version comes from `version.mk` by itself. Update the pinned
 release in `architecture.md` and, for a new factory engine, the table in `plugins.md`. A new release usually raises the
 firmware's SD content version (`System/version.txt`; an older card shows "SD /System/ content outdated"): refresh the
 local stock card with `scripts/fill_sd.sh build/stock-sd`. The packages and the app update a user's card themselves

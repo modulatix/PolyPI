@@ -4,6 +4,7 @@
 #   keys/   key scripts for the scripted keyboard checks (polypi --keys, scripts/pi_keys.py on the Pi)
 #   ft81x/  FT81x renderer tests (reference PNGs) and benchmark
 #   tools/  helper programs for checks on the Pi
+#   plugins/  modules only the tests load
 set(POLYPI_COMPAT_DIR "${CMAKE_SOURCE_DIR}/src/core/compat")
 
 function(polypi_test name)
@@ -45,14 +46,18 @@ if(APPLE)
 endif()
 # polypi_plugins_test <card dir> <out dir>: PolyPI's own synths and effects (scripts/plugins_check.sh).
 polypi_test(polypi_plugins_test unit/PluginsTest.cpp unit/PluginTestSupport.cpp)
-# polypi_synth_files_test <card dir> <out dir> <dir with SINE's plugin file> [--reopen]: a user's synths on the
-# card: added, replaced, damaged, for another platform, gone. Two runs, because the firmware keeps an engine until
+# polypi_synth_files_test <card dir> <out dir> <dir with the test plugins> [--reopen]: a user's synths on the
+# card: added, replaced, damaged, for another platform, built with an older SDK, gone. Two runs, because the firmware keeps an engine until
 # it restarts.
 polypi_test(polypi_synth_files_test unit/SynthFilesTest.cpp unit/PluginTestSupport.cpp)
 foreach(_t polypi_plugins_test polypi_synth_files_test)
   target_compile_options(${_t} PRIVATE "SHELL:-include ${POLYPI_COMPAT_DIR}/polypi_prefix.h") # Synth.h (tiny::optional)
 endforeach()
-add_dependencies(polypi_synth_files_test test_plugins)
+add_library(older_synth MODULE plugins/older_synth.c)
+target_include_directories(older_synth PRIVATE "${CMAKE_SOURCE_DIR}/sdk/include" "${TRACKER_CE_DIR}/synth-plugin-sdk/include")
+set_target_properties(older_synth PROPERTIES PREFIX "" SUFFIX .module C_VISIBILITY_PRESET hidden
+                      LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-plugins")
+add_dependencies(polypi_synth_files_test test_plugins older_synth)
 add_test(NAME polypi_synth_files_test
          COMMAND sh -c "rm -rf \"$1\" && \"$2\" \"$1/sd\" >/dev/null && \"$3\" \"$1/sd\" \"$1/out\" \"$4\" && \"$3\" \"$1/sd\" \"$1/out\" \"$4\" --reopen"
                  sh ${CMAKE_CURRENT_BINARY_DIR}/synth-files ${CMAKE_SOURCE_DIR}/scripts/fill_sd.sh

@@ -119,16 +119,18 @@ uint8_t waitFileManager(const char* what, double timeoutSeconds)
 Level measure(const int16_t* s, size_t samples)
 {
     Level m;
-    double sum = 0;
+    double sum = 0, total = 0;
     for (size_t i = 0; i < samples; ++i)
     {
         const int v = s[i];
         sum += double(v) * v;
+        total += v;
         m.peak = std::max(m.peak, std::abs(v));
         if (v >= 32767 || v <= -32767)
             ++m.clipped;
     }
     m.rms = samples > 0 ? std::sqrt(sum / samples) : 0;
+    m.mean = samples > 0 ? total / samples : 0;
     return m;
 }
 
@@ -221,7 +223,7 @@ bool selectEngine(Synth& synth, int typeId)
     return true;
 }
 
-void playEngine(const char* label, const std::string& out, double seconds, bool audible)
+Level playEngine(const char* label, const std::string& out, double seconds, bool audible)
 {
     runFor(0.3);
     const uint64_t from = gDevice.frames();
@@ -240,5 +242,6 @@ void playEngine(const char* label, const std::string& out, double seconds, bool 
         EXPECT(lv.rms > 100);  // not silence (-50 dBFS; OXIDE's init patch without a sample is a quiet pad)
     EXPECT(lv.peak < 32767); // not clipped
     EXPECT(lv.clipped == 0);
+    return lv;
 }
 } // namespace plugintest

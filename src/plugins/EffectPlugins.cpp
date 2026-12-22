@@ -11,6 +11,7 @@
 #include "polypi_plugin.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -22,7 +23,15 @@ namespace polypi
 namespace
 {
 const char* kTag = "effects";
-constexpr int kApi = 1; // PtfxHeader::format_version
+
+// The interface of effects: API in the plugin files. As with the synths (SynthPlugins.cpp), a newer SDK may add
+// functions at the end of the host's table; any other change needs a number of its own.
+constexpr int kApi = 1;
+constexpr size_t kPointer = sizeof(void*);
+static_assert(offsetof(PtfxHostApi, sinf) == kPointer && offsetof(PtfxHostApi, get_text_param) == 21 * kPointer);
+static_assert(sizeof(PluginParam) == (kPointer == 8 ? 40 : 28));
+static_assert(sizeof(PolypiEffect) == 8 + 4 * kPointer);
+
 constexpr uint16_t kHeaderSize = 472;
 constexpr int kMaxParams = 12;
 constexpr size_t kMaxListOptions = 16;

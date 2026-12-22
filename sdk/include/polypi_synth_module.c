@@ -3,4 +3,4 @@
 
 #include "polypi_plugin.h"
 
-POLYPI_EXPORT const PolypiSynth polypi_synth = {sizeof(PsynHostApi), psyn_plugin_entry};
+POLYPI_EXPORT const PolypiSynth polypi_synth = {sizeof(PsynHostApi), sizeof(PsynPluginApi), psyn_plugin_entry};

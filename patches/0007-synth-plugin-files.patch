@@ -59,7 +59,7 @@
 +// PolyPI: the "image" only stands for a module of this platform (src/plugins/SynthPlugins.cpp)
 +namespace polypi
 +{
-+PsynEntryFn loadSynthPlugin(const char* codeName);
++const PsynPluginApi* loadSynthPlugin(const char* codeName, const PsynHostApi* host);
 +void unloadSynthPlugin(const char* codeName);
 +}
 +#endif
@@ -86,13 +86,12 @@
          s_arena.free(rec.imageBase);
          rec.imageBase = nullptr;
          rec.imageSize = 0;
-@@ -1329,8 +1341,13 @@ const PsynPluginApi* ensurePluginLoaded(PluginRecord& rec)
+@@ -1329,8 +1341,12 @@ const PsynPluginApi* ensurePluginLoaded(PluginRecord& rec)
  
          // Call psyn_plugin_entry(&s_hostApi) first so psyn_bridge::g_host is initialized
          // before any .init_array static constructors run.
 +#ifdef PLATFORM_RPI
-+        PsynEntryFn entryFn = polypi::loadSynthPlugin(rec.header.code_name);
-+        const PsynPluginApi* api = entryFn != nullptr ? entryFn(&s_hostApi) : nullptr;
++        const PsynPluginApi* api = polypi::loadSynthPlugin(rec.header.code_name, &s_hostApi);
 +#else
          auto entryFn = reinterpret_cast<PsynEntryFn>((baseAddr + rec.header.entry_offset) | 1u);
          const PsynPluginApi* api = entryFn(&s_hostApi);

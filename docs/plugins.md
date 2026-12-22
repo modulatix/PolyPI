@@ -7,7 +7,9 @@ On the hardware synths and effects are files on the SD card with Cortex-M7 machi
   a buffer, `plugin_init/plugin_set_param/plugin_process_block` are called at offsets from the header).
 
 PolyPI does the same with **plugin files** in the same two folders: native modules (an ELF shared object, a Mach-O bundle)
-built from the same SDK sources for the platform PolyPI runs on. Nobody has to rebuild PolyPI to add a synth: write it
+built from the same SDK sources for the platform PolyPI runs on. The idea is that of AU and VST: PolyPI is the host, a
+plugin is a file of its own with a stable interface, synths are the instruments, Sample Editor effects the effects (real
+AU or VST files are something else and do not work). Nobody has to rebuild PolyPI to add a synth: write it
 with Polyend's SDK, build the file, copy it to the card. **The author's guide is [`sdk/README.md`](../sdk/README.md)**;
 this page is about how it works. PolyPI does not run `.psyn` and `.ptfx` files, whoever made them.
 
@@ -39,15 +41,27 @@ loader crashes on a damaged library (a card pulled out while copying). The check
 is text so that a shell script can write it: an author needs a compiler and nothing else.
 
 A module exports one constant, `polypi_synth` or `polypi_effect` (`sdk/include/polypi_plugin.h`); `build_plugin.sh` adds
-the source file with it. It holds the size of the host's function table the module was built with: a module that knows
-more functions than this PolyPI has is refused. The interfaces themselves are Polyend's plain C ones (`PsynHostApi`,
-`PsynPluginApi`, the four functions of an effect), so the C++ libraries of the program and the module never meet: on
-Linux libstdc++ is linked into the module, everything but the constant is hidden.
+the source file with it. The interfaces themselves are Polyend's plain C ones (`PsynHostApi`, `PsynPluginApi`, the four
+functions of an effect), so the C++ libraries of the program and the module never meet: on Linux libstdc++ is linked into
+the module, everything but the constant is hidden.
+
+### The interface
+**A plugin built for one PolyPI release works in the later ones as long as the interface number (`API`) stays the same.**
+- The number is `PSYN_API_VERSION` of Polyend's SDK for synths, `kApi` in `EffectPlugins.cpp` for effects; both are 1. A
+  file with another number is skipped, with a line that says so.
+- Within a number functions may only be added at the end of the tables. The constant has the sizes the module was built
+  with: an older module's missing functions are null for the firmware (never what lies behind its table), a module that
+  knows more functions than the program has is refused.
+- `static_assert`s in `SynthPlugins.cpp` and `EffectPlugins.cpp` hold the layout the first plugin files were built with. If
+  one fails after a move to another tracker-ce release, the interface changed: it needs a new number, and the release
+  notes have to say that plugins must be rebuilt.
+- The rest that must stay: the file format's first line, the constants' names and structures, the platform names, the CPU
+  baselines of `build_plugin.sh`. A module built on an older system runs on a newer one, not the other way round (glibc).
 
 ## Loading (`src/plugins/PluginModule`)
 - A module is never opened from the card itself: the card may be FAT or mounted `noexec`, and copying a new build over a
   loaded library would pull its code from under the program. Linux: `memfd_create` + `dlopen("/proc/self/fd/N")`, nothing
-  is written. macOS: a copy in `~/Library/Caches/PolyPI/plugins` (the system checks every new library for 0.1–0.4 s, a
+  is written (a few milliseconds on a Pi 2). macOS: a copy in `~/Library/Caches/PolyPI/plugins` (the system checks every new library for 0.1–0.4 s, a
   known one is there in 1 ms).
 - After an engine is unloaded (its image is evicted or its file replaced) the next load starts with fresh static data, as
   on the hardware.
@@ -124,7 +138,7 @@ scripts/plugins_check.sh [--projects build/stock-sd]
 ```
 - `polypi_synth_files_test`: a card with only unusable files (another platform and interface version, half a file, zeroes at
   the end, a `.psyn`, noise, a module that is none) → no engine, one log line each; then SINE (`simple_sine.c`) is copied to
-  it, played, replaced while it plays, damaged, removed; a project saved with it opens after a restart without it.
+  it, played, replaced while it plays, damaged, removed; a module as an older SDK would have built it plays (`tests/plugins/older_synth.c`); a project saved with it opens after a restart without it.
 - `polypi_plugins_test <card> <out>`: the engine list = {CHIP 8, OXIDE 100} and those of `POLYPI_EXTRA_SYNTHS`; notes on each
   and on OXIDE with a WAV in a slot through the sequencer into the WAV "card" — not silent, not a single full-scale sample; a
   project with synth parts rewritten to ACD (type id 1) opens and plays; every effect loads as in "Load Effect..." and is

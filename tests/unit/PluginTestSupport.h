@@ -46,6 +46,7 @@ uint8_t waitFileManager(const char* what, double timeoutSeconds = 60);
 struct Level
 {
     double rms = 0;
+    double mean = 0; // an offset: of a sound that builds up on itself
     int peak = 0;
     size_t clipped = 0; // samples at full scale
 };
@@ -61,5 +62,5 @@ int engineId(Synth& synth, const std::string& code);      // type id, -1 if it i
 bool selectEngine(Synth& synth, int typeId);              // on kPart, 4 voices; the other parts off
 void writeSynthLine();                                    // 16 steps for kPart into the current pattern
 // Plays the line; pass: something to hear, nothing clipped. Written to <out>/<label>.wav.
-void playEngine(const char* label, const std::string& out, double seconds, bool audible = true);
+Level playEngine(const char* label, const std::string& out, double seconds, bool audible = true);
 } // namespace plugintest
