@@ -1,13 +1,15 @@
 # PolyPI sources. Include root is src/: #include "midi/MidiRouter.h".
 #
 #   core/      the Polyend firmware as the static library tracker_core (+ compat/ shims, support/)
-#   native/    open-source synth engines and Sample Editor effects, compiled into tracker_core
+#   native/    open-source Sample Editor effects, compiled into tracker_core
+#   plugins/   synth engines as plugin files: the loader, and the build of the files PolyPI comes with
 #   ft81x/     software FT81x screen chip (library, no SDL, no firmware code)
 #   platform/ storage/ audio/ midi/ input/ config/   polypi_platform: Platform.h for Linux/macOS, no SDL
 #   frontend/  everything on SDL3: window/KMSDRM, audio device, keyboard, overlays, port menu
 #   app/       main(): options, configuration, boot and the main loop
 add_subdirectory(core)
 add_subdirectory(native)
+add_subdirectory(plugins)
 add_subdirectory(ft81x)
 
 # ---------------------------------------------------------------- polypi_platform (no SDL; used by the tests)
@@ -35,6 +37,7 @@ add_library(polypi_platform STATIC
   platform/PlatformImpl.cpp
   platform/Sgtl5000Impl.cpp
   platform/TimerImpl.cpp
+  plugins/BundledPlugins.cpp
   storage/CardSeed.cpp
   storage/FileSystemImpl.cpp)
 target_include_directories(polypi_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -43,6 +46,7 @@ target_compile_options(polypi_platform PRIVATE -Wall -Wextra -Wno-unused-paramet
                        $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>)
 # tracker_core's interface: firmware headers (Platform.h, Tracker.h…) and the PLATFORM_* defines.
 target_link_libraries(polypi_platform PUBLIC tracker_core ft81x Threads::Threads)
+add_dependencies(polypi_platform plugins) # whoever runs the firmware needs them next to the program
 # MIDI through the ALSA sequencer on Linux (libasound from the sysroot when cross-compiling).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(ALSA REQUIRED)

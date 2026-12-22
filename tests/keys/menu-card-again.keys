@@ -1,0 +1,13 @@
+# A synth's plugin file copied to the card while PolyPI runs: F12, SD card, "Read the card again".
+# scripts/plugins_check.sh puts SINE's file on the card when this script writes ${OUT}/ready.png.
+wait 2500
+shot ${OUT}/ready.png
+wait 1500
+tap F12
+wait 300
+tap HOME DOWN DOWN DOWN ENTER
+wait 800
+shot ${OUT}/read-again.png
+tap F12
+wait 500
+quit

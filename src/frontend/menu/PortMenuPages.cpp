@@ -143,6 +143,8 @@ class SdCardPage : public menu::Page
           .withHelp("Creates a folder here and opens it.");
         action("Type a path...", [this](menu::Menu& m) { typePath(m); })
           .withHelp("Absolute, ~/..., or relative to the folder above.");
+        action("Read the card again", [this](menu::Menu& m) { reinsert(m); })
+          .withHelp("Like taking it out and putting it back: new and changed synths in System/Synths are loaded.");
         if (browseDir != "/")
             action("../", [this](menu::Menu&) { go(parentOf(browseDir), baseName(browseDir)); })
               .withHelp("Parent folder (Backspace).");
@@ -210,6 +212,13 @@ class SdCardPage : public menu::Page
                     "\nas the SD card? Like swapping the card: the tracker re-reads it; the project in memory stays "
                     "(save it on the new card if you want it there).",
                   [this, &m, dir] { apply(m, dir); }, "Use it", "Cancel");
+    }
+
+    void reinsert(menu::Menu& m)
+    {
+        FileSystemImpl& fs = ctx.platform.fileSystemImpl();
+        const bool ok = fs.setRoot(fs.root());
+        m.setStatus(ok ? "the card was read again" : "cannot use " + fs.root(), !ok);
     }
 
     void apply(menu::Menu& m, const std::string& dir)

@@ -43,9 +43,23 @@ if(APPLE)
   polypi_test(polypi_coremidi_test unit/CoreMidiTest.cpp)
   add_test(NAME polypi_coremidi_test COMMAND polypi_coremidi_test)
 endif()
-# polypi_plugins_test <card dir> <out dir>: native synths and effects (scripts/plugins_check.sh).
-polypi_test(polypi_plugins_test unit/PluginsTest.cpp)
-target_compile_options(polypi_plugins_test PRIVATE "SHELL:-include ${POLYPI_COMPAT_DIR}/polypi_prefix.h") # Synth.h (tiny::optional)
+# polypi_plugins_test <card dir> <out dir>: PolyPI's own synths and effects (scripts/plugins_check.sh).
+polypi_test(polypi_plugins_test unit/PluginsTest.cpp unit/PluginTestSupport.cpp)
+# polypi_synth_files_test <card dir> <out dir> <dir with SINE's plugin file> [--reopen]: a user's synths on the
+# card: added, replaced, damaged, for another platform, gone. Two runs, because the firmware keeps an engine until
+# it restarts.
+polypi_test(polypi_synth_files_test unit/SynthFilesTest.cpp unit/PluginTestSupport.cpp)
+foreach(_t polypi_plugins_test polypi_synth_files_test)
+  target_compile_options(${_t} PRIVATE "SHELL:-include ${POLYPI_COMPAT_DIR}/polypi_prefix.h") # Synth.h (tiny::optional)
+endforeach()
+add_dependencies(polypi_synth_files_test test_plugins)
+add_test(NAME polypi_synth_files_test
+         COMMAND sh -c "rm -rf \"$1\" && \"$2\" \"$1/sd\" >/dev/null && \"$3\" \"$1/sd\" \"$1/out\" \"$4\" && \"$3\" \"$1/sd\" \"$1/out\" \"$4\" --reopen"
+                 sh ${CMAKE_CURRENT_BINARY_DIR}/synth-files ${CMAKE_SOURCE_DIR}/scripts/fill_sd.sh
+                 $<TARGET_FILE:polypi_synth_files_test> ${CMAKE_BINARY_DIR}/test-plugins)
+# polypi_plugin_file_tests: the plugin file format and what is put on the card, without the firmware running.
+polypi_test(polypi_plugin_file_tests unit/PluginFileTests.cpp)
+add_test(NAME polypi_plugin_file_tests COMMAND polypi_plugin_file_tests ${CMAKE_BINARY_DIR}/plugins)
 
 # ---------------------------------------------------------------- ft81x
 # Drawn with the firmware's own display-list builder, fonts and images, compiled from the Tracker sources.

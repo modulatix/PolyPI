@@ -65,7 +65,7 @@ class FileSystemImpl final : public FileSystem
     bool setRoot(const std::string& rootPath);
     const std::string& root() const { return rootDir; }
     // Runs right after every mount (boot, setRoot, re-insertion), before the firmware's mount
-    // callback. PlatformImpl uses it to put the native Sample Editor effects on the card.
+    // callback. PlatformImpl uses it to put the plugins PolyPI comes with on the card.
     void setMountedHook(std::function<void(FileSystemImpl&)> hook) { mountedHook = std::move(hook); }
     // Polls the root directory (rate-limited) for ejection / re-insertion. Main thread.
     void update();

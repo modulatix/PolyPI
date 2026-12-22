@@ -50,6 +50,8 @@ class PlatformImpl final : public Platform
         int renderThreads = 1;
         std::string configBinPath; // firmware config (ConfigManager)
         std::string sdRoot;        // directory that plays the SD card (FileSystemImpl)
+        // PolyPI's own plugin files, put on the card (BundledPlugins.h). Not set: looked up next to the program.
+        std::optional<std::string> pluginsDir;
     };
 
     // Called (once) when the firmware powers off / resets: must stop the program's threads and not
@@ -148,4 +150,5 @@ class PlatformImpl final : public Platform
     SystemInfo systemInfo;
     std::string configBinPath;
     std::string sdRoot;
+    std::string pluginsDir;
 };

@@ -2,6 +2,7 @@
 
 #include "platform/Log.h"
 #include "native/NativePlugins.h"
+#include "plugins/BundledPlugins.h"
 
 #include <cstdlib>
 
@@ -24,7 +25,9 @@ namespace
 const char* kTag = "platform";
 }
 
-PlatformImpl::PlatformImpl(const Options& options) : configBinPath(options.configBinPath), sdRoot(options.sdRoot)
+PlatformImpl::PlatformImpl(const Options& options)
+    : configBinPath(options.configBinPath), sdRoot(options.sdRoot),
+      pluginsDir(options.pluginsDir.value_or(polypi::bundledPluginsDir()))
 {
     systemInfo.buildId = POLYPI_BUILD_ID;
 
@@ -51,7 +54,12 @@ void PlatformImpl::init()
     uartMidi.init();
     configManager.init(configBinPath);
     PLOG_I(kTag, "firmware config: %s", configManager.path().c_str());
-    fileSystem.setMountedHook([](FileSystemImpl& fs) { polypi::installNativeEffectStubs(fs); });
+    fileSystem.setMountedHook(
+      [this](FileSystemImpl& fs)
+      {
+          polypi::installBundledPlugins(fs, pluginsDir);
+          polypi::installNativeEffectStubs(fs);
+      });
     fileSystem.init(sdRoot);
 
     buttons.setActionCallback(SwitchGroup::kPress, onButtonPush);

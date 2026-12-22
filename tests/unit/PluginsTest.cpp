@@ -1,32 +1,29 @@
-// Synth engines and Sample Editor effects compiled into the binary (src/native),
+// PolyPI's own synth engines (plugin files, src/plugins) and Sample Editor effects (src/native)
 // with the firmware and the audio pipeline (AudioRenderer + a WAV file as the sound card, no SDL).
 //
 //   polypi_plugins_test <card dir> <out dir>
 //   polypi_plugins_test --projects <card dir> <out dir> [--seconds N]
 //
-// 1. Engines: the firmware's synth type list is exactly the linked-in engines (CHIP, OXIDE and the
-//    external ones of POLYPI_EXTRA_SYNTHS), none of the Cortex-M-only factory ones; CHIP has its hardware
-//    type id 8.
+// 1. Engines: on a fresh card the firmware lists exactly the engines PolyPI comes with (CHIP, OXIDE and those
+//    of POLYPI_EXTRA_SYNTHS); CHIP has its hardware type id 8.
 // 2. Notes: synth part 1 is set to CHIP, then to OXIDE (without a sample: its built-in pad; then with a
 //    generated WAV in its "Tape Sample" slot), the sequencer plays a 16-step line on it, and what the card
 //    got (<out>/output.wav) is checked per engine: not silent, not clipped (no sample at full scale).
-//    Each pass is also written to <out>/<engine>.wav. External engines get the same pass each.
+//    Each pass is also written to <out>/<engine>.wav. Engines of POLYPI_EXTRA_SYNTHS get the same pass each.
 // 3. Effects: every .ptfx stub the platform put into /System/Effects is loaded the way "Load Effect..."
 //    does (PtfxManager::loadPluginFromPath), its parameters set to their defaults (file parameters get a
 //    generated WAV, text parameters their default text), and run over a test sample with the Sample
 //    Editor's engine (mtEffect::processSelection). Pass: loads, finishes, the result has sound and (for
 //    effects that transform audio) differs from the input. Each result is written to <out>/fx-<name>.wav.
 // --projects: opens every project in <card>/Projects (e.g. the stock demo card) and plays its song a few
-//    seconds; reports, per project, the synth parts whose engine is not available (saved type id not linked
-//    in). Pass: every project opens, plays, and the program does not crash.
+//    seconds; reports, per project, the synth parts whose engine is not available (saved type id
+//    unknown). Pass: every project opens, plays, and the program does not crash.
+#include "PluginTestSupport.h"
+
 #include "audio/AudioFiles.h"
-#include "audio/AudioRenderer.h"
-#include "platform/HardwareGlue.h"
-#include "platform/Log.h"
-#include "platform/PlatformImpl.h"
+#include "plugins/BundledPlugins.h"
+#include "plugins/PluginFile.h"
 #include "SdPaths.h"
-#include "Synth.h"
-#include "TrackerImpl.h"
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "mtEffectModular.h"
@@ -47,93 +44,12 @@
 #include <string>
 #include <sys/stat.h>
 #include <vector>
-#include <thread>
-#include <vector>
 
-namespace polypi
-{
-std::vector<std::string> nativeSynthCodeNames(); // src/native/NativeSynths.cpp
-}
+using namespace plugintest;
 
 namespace
 {
-const char* kTag = "pluginstest";
-int failures = 0;
-
-#define EXPECT(cond)                                                                               \
-    do                                                                                             \
-    {                                                                                              \
-        if (!(cond))                                                                               \
-        {                                                                                          \
-            ++failures;                                                                            \
-            PLOG_E(kTag, "FAIL %s:%d: %s", __FILE__, __LINE__, #cond);                             \
-        }                                                                                          \
-        else                                                                                       \
-            PLOG_I(kTag, "ok: %s", #cond);                                                         \
-    } while (0)
-
-PlatformImpl* gPlatform = nullptr;
 std::vector<int16_t> gInput; // the effects' test sample (stereo frames)
-Tracker* gTracker = nullptr;
-
-void step()
-{
-    gPlatform->update();
-    gTracker->update();
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-}
-
-void runFor(double seconds)
-{
-    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
-    while (std::chrono::steady_clock::now() < end)
-        step();
-}
-
-uint8_t waitFileManager(const char* what, double timeoutSeconds = 60)
-{
-    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(timeoutSeconds);
-    uint8_t last = newFileManager.getStatus();
-    auto idleSince = std::chrono::steady_clock::now();
-    while (std::chrono::steady_clock::now() < end)
-    {
-        if (last == fmIdle && std::chrono::steady_clock::now() - idleSince > std::chrono::milliseconds(500))
-            return fmIdle;
-        step();
-        const uint8_t s = newFileManager.getStatus();
-        if (s >= fmLoadEnd)
-        {
-            PLOG_I(kTag, "%s: status %d", what, s);
-            newFileManager.clearStatus();
-            runFor(0.2);
-            return s;
-        }
-        if (s == fmIdle && last != fmIdle)
-        {
-            runFor(0.2);
-            return fmIdle;
-        }
-        last = s;
-    }
-    PLOG_E(kTag, "%s: timeout (status %d)", what, newFileManager.getStatus());
-    return fmError;
-}
-
-bool writeStereo(const std::string& path, const std::vector<float>& l, const std::vector<float>& r)
-{
-    std::vector<int16_t> s(l.size() * 2);
-    for (size_t i = 0; i < l.size(); ++i)
-    {
-        s[2 * i] = int16_t(std::lround(std::clamp(l[i], -1.0f, 1.0f) * 32000.0f));
-        s[2 * i + 1] = int16_t(std::lround(std::clamp(r[i], -1.0f, 1.0f) * 32000.0f));
-    }
-    polypi::WavWriter w;
-    if (!w.open(path, 2))
-        return false;
-    w.write(s.data(), int(l.size()));
-    w.close();
-    return true;
-}
 
 // Test material: a 1.5 s stereo phrase (decaying saw notes, different in each channel), and a short
 // percussive "IR"/modulator for the file parameters.
@@ -165,48 +81,22 @@ bool makeSamples(const std::string& dir)
     return writeStereo(dir + "/T8 Phrase.wav", l, r) && writeStereo(dir + "/T8 Impulse.wav", ir, irR);
 }
 
-struct Level
+// The engines in a folder of plugin files, from the file names (<CODE>.<platform>.synth).
+std::vector<std::string> pluginCodes(const std::string& dir)
 {
-    double rms = 0;
-    int peak = 0;
-    size_t clipped = 0; // samples at full scale
-};
-
-Level measure(const int16_t* s, size_t samples)
-{
-    Level m;
-    double sum = 0;
-    for (size_t i = 0; i < samples; ++i)
+    std::vector<std::string> out;
+    const std::string suffix = polypi::pluginFileSuffix(polypi::PluginKind::kSynth);
+    if (DIR* d = ::opendir(dir.c_str()))
     {
-        const int v = s[i];
-        sum += double(v) * v;
-        m.peak = std::max(m.peak, std::abs(v));
-        if (v >= 32767 || v <= -32767)
-            ++m.clipped;
+        while (dirent* e = ::readdir(d))
+        {
+            const std::string n = e->d_name;
+            if (n.size() > suffix.size() && n.substr(n.size() - suffix.size()) == suffix)
+                out.push_back(n.substr(0, n.size() - suffix.size()));
+        }
+        ::closedir(d);
     }
-    m.rms = samples > 0 ? std::sqrt(sum / samples) : 0;
-    return m;
-}
-
-std::vector<int16_t> cardOutput(polypi::WavDevice& device, const std::string& out, uint64_t from, uint64_t to)
-{
-    device.flush();
-    std::vector<int16_t> wav;
-    polypi::readWav(out + "/output.wav", wav);
-    to = std::min<uint64_t>(to, wav.size() / 2);
-    if (from >= to)
-        return {};
-    return std::vector<int16_t>(wav.begin() + 2 * from, wav.begin() + 2 * to);
-}
-
-void writeWav(const std::string& path, const std::vector<int16_t>& stereo)
-{
-    polypi::WavWriter w;
-    if (w.open(path, 2))
-    {
-        w.write(stereo.data(), int(stereo.size() / 2));
-        w.close();
-    }
+    return out;
 }
 
 // synthType of each synth part as saved in <project>/project.mt (the loader resets out-of-range settings
@@ -348,63 +238,6 @@ int retypePatches(const std::string& dir, int from, int to)
         ::closedir(d);
     }
     return changed;
-}
-
-// ---- 2. synth notes
-constexpr int kPart = 0;
-
-void writeSynthLine(Sequencer::strPattern* pattern)
-{
-    for (int t = 0; t < 8; ++t)
-    {
-        pattern->track[t].length = 15;
-        for (int s = 0; s < 16; ++s)
-            pattern->track[t].step[s].note = Sequencer::STEP_NOTE_EMPTY;
-    }
-    const int line[16] = { 48, -1, 55, -1, 60, -1, 55, 63, 48, -1, 58, -1, 60, 62, 63, -1 };
-    for (int s = 0; s < 16; ++s)
-    {
-        if (line[s] < 0)
-            continue;
-        pattern->track[0].step[s].note = int8_t(line[s]);
-        pattern->track[0].step[s].instrument = uint8_t(SYNTH_INSTRUMENTS_START_IDX + kPart);
-    }
-    newFileManager.setActualPatternStructChanged();
-}
-
-bool selectEngine(Synth& synth, int typeId)
-{
-    const auto& types = synth.getSynthTypes();
-    if (std::find(types.begin(), types.end(), static_cast<polysynth::InstrumentTypeId>(typeId)) == types.end())
-        return false;
-    for (int p = 0; p < kSynthParts; ++p)
-        if (p != kPart)
-            synth.setVoiceCount(p, 0);
-    synth.setInstrumentType(kPart, static_cast<polysynth::InstrumentTypeId>(typeId));
-    synth.setVoiceCount(kPart, std::min(4, synth.getMaxVoiceCount(kPart)));
-    mtProject.values.synthPart[kPart].synthType = synth.getInstrumentTypeIdx(kPart);
-    mtProject.values.synthPart[kPart].voiceCount = synth.getMaxVoiceCount(kPart) > 0 ? 4 : 0;
-    return true;
-}
-
-void playEngine(const char* label, polypi::WavDevice& device, const std::string& out, double seconds)
-{
-    runFor(0.3);
-    const uint64_t from = device.frames();
-    sequencer.playPattern();
-    runFor(seconds);
-    sequencer.stop();
-    runFor(0.5);
-    const uint64_t to = device.frames();
-    const std::vector<int16_t> pcm = cardOutput(device, out, from, to);
-    writeWav(out + "/" + label + ".wav", pcm);
-    const Level lv = measure(pcm.data(), pcm.size());
-    PLOG_I(kTag, "%s: %.2f s, rms %.0f, peak %d, clipped samples %zu", label, pcm.size() / 2 / 44100.0, lv.rms,
-           lv.peak, lv.clipped);
-    EXPECT(pcm.size() / 2 > size_t(seconds * 44100 * 0.9));
-    EXPECT(lv.rms > 100);    // not silence (-50 dBFS; OXIDE's init patch without a sample is a quiet pad)
-    EXPECT(lv.peak < 32767); // not clipped
-    EXPECT(lv.clipped == 0);
 }
 
 // ---- 3. effects
@@ -572,50 +405,13 @@ int main(int argc, char** argv)
     for (int i = 3; i + 1 < argc; i += 2)
         if (std::strcmp(argv[i], "--seconds") == 0)
             seconds = std::atof(argv[i + 1]);
-    ::mkdir(out.c_str(), 0777);
-    polypi::logSetLevel(polypi::LogLevel::kInfo);
-    polypi::logOpenFile(out + "/plugins-test.log");
     if (!projectsMode)
         EXPECT(makeSamples(card + "/Samples"));
 
-    PlatformImpl::Options options;
-    options.display = PlatformImpl::DisplayKind::kNull;
-    options.sdRoot = card;
-    options.configBinPath = out + "/config.bin";
-    static PlatformImpl platform(options);
-    gPlatform = &platform;
-    polypi::setGluePlatform(&platform);
-
-    Tracker* tracker = Tracker::getInstance();
-    gTracker = tracker;
-    if (auto startDisplay = tracker->getStartDisplayFunc())
-        startDisplay(&platform);
-    platform.init();
-    tracker->init(&platform);
-
-    static polypi::AudioRenderer renderer;
-    polypi::AudioRenderer::Options ro;
-    renderer.start(tracker, &platform, ro);
-    static polypi::WavDevice device;
-    EXPECT(device.start(renderer, out + "/output.wav", 256));
-    runFor(3.0); // start screen -> pattern editor
-
-    Synth& synth = TrackerImpl::getInstance()->getSynth();
+    Synth& synth = boot(card, out, "plugins-test.log");
 
     // ---- 1. engines
-    std::string list;
-    bool hasChip = false, hasOxide = false, hasFactory = false;
-    for (size_t i = 0; i < synth.getSynthTypes().size(); ++i)
-    {
-        const std::string n = synth.getInstrumentTypeName(int(i));
-        const int id = int(*synth.getSynthTypes()[i]);
-        list += (list.empty() ? "" : ", ") + n + " (" + std::to_string(id) + ")";
-        hasChip |= n == "CHIP" && id == 8;
-        hasOxide |= n == "OXIDE";
-        for (const char* f : { "ACD", "DIRT", "FAT", "PERC", "VAP", "WTFM", "NONE" })
-            hasFactory |= n == f;
-    }
-    PLOG_I(kTag, "synth engines: %s", list.c_str());
+    PLOG_I(kTag, "synth engines: %s", engineList(synth).c_str());
 
     if (projectsMode)
     {
@@ -670,49 +466,42 @@ int main(int argc, char** argv)
             if (parts.empty())
                 parts = "-";
             usingUnavailable += unavailable;
-            const uint64_t from = device.frames();
+            const uint64_t from = device().frames();
             sequencer.playSong();
             runFor(seconds);
             sequencer.stop();
-            const std::vector<int16_t> pcm = cardOutput(device, out, from, device.frames());
+            const std::vector<int16_t> pcm = cardOutput(out, from, device().frames());
             const Level lv = measure(pcm.data(), pcm.size());
             PLOG_I(kTag, "%s: opened %d, synth parts: %s, rms %.0f", name.c_str(), opened, parts.c_str(), lv.rms);
             std::printf("| %s | %s | %s | %.0f |\n", name.c_str(), opened ? "yes" : "NO", parts.c_str(), lv.rms);
             EXPECT(opened);
             runFor(0.3);
         }
-        device.stop();
-        renderer.stop();
         PLOG_I(kTag, "%zu projects, %d play synth parts set to an engine that is not available here", names.size(),
                usingUnavailable);
         std::printf("%zu projects, %d with synth parts on an unavailable engine\n", names.size(), usingUnavailable);
-        PLOG_I(kTag, "%s (%d failure(s))", failures == 0 ? "PASS" : "FAILED", failures);
-        polypi::logClose();
-        std::fflush(nullptr);
-        std::_Exit(failures == 0 ? 0 : 1);
+        finish();
     }
 
-    EXPECT(hasChip);
-    EXPECT(hasOxide);
-    EXPECT(!hasFactory);
-    const std::vector<std::string> linked = polypi::nativeSynthCodeNames();
-    EXPECT(synth.getSynthTypes().size() == linked.size());
+    std::vector<std::string> extra; // engines of POLYPI_EXTRA_SYNTHS
+    for (const std::string& code : pluginCodes(polypi::bundledPluginsDir()))
+        if (code != "CHIP" && code != "OXIDE")
+            extra.push_back(code);
+    EXPECT(synth.getSynthTypes().size() == 2 + extra.size());
+    EXPECT(engineId(synth, "CHIP") == 8);
 
     // ---- 2. notes
     mtProject.values.globalTempo = 120.0f;
-    writeSynthLine(sequencer.getActualPattern());
+    writeSynthLine();
     EXPECT(selectEngine(synth, 8));
     PLOG_I(kTag, "part %d: %s / %s", kPart + 1, synth.getSynthName(kPart).c_str(), synth.getPatchName(kPart).c_str());
-    playEngine("CHIP", device, out, 4.0);
+    playEngine("CHIP", out, 4.0);
 
-    int oxideId = -1; // dynamic id (100+), as PsynLoader assigns it on the device
-    for (size_t i = 0; i < synth.getSynthTypes().size(); ++i)
-        if (synth.getInstrumentTypeName(int(i)) == "OXIDE")
-            oxideId = int(*synth.getSynthTypes()[i]);
+    const int oxideId = engineId(synth, "OXIDE"); // dynamic (100+), as PsynLoader assigns it on the device
     EXPECT(oxideId >= 100);
     EXPECT(selectEngine(synth, oxideId));
     PLOG_I(kTag, "part %d: %s / %s", kPart + 1, synth.getSynthName(kPart).c_str(), synth.getPatchName(kPart).c_str());
-    playEngine("OXIDE", device, out, 4.0);
+    playEngine("OXIDE", out, 4.0);
 
     // OXIDE with a sample in its slot (read by PsynLoader's host WAV loader).
     {
@@ -721,22 +510,17 @@ int main(int argc, char** argv)
         PLOG_I(kTag, "OXIDE slot 0 <- %s: %s (%s)", sample.c_str(), ok ? "loaded" : "FAILED",
                synth.getSampleName(kPart, 0).c_str());
         EXPECT(ok);
-        playEngine("OXIDE-sample", device, out, 4.0);
+        playEngine("OXIDE-sample", out, 4.0);
     }
 
-    // External engines (POLYPI_EXTRA_SYNTHS): the same line on each one's init patch.
-    for (const std::string& code : linked)
+    // The engines of POLYPI_EXTRA_SYNTHS: the same line on each one's init patch.
+    for (const std::string& code : extra)
     {
-        if (code == "CHIP" || code == "OXIDE")
-            continue;
-        int id = -1;
-        for (size_t i = 0; i < synth.getSynthTypes().size(); ++i)
-            if (synth.getInstrumentTypeName(int(i)) == code)
-                id = int(*synth.getSynthTypes()[i]);
-        EXPECT(id >= 100);
+        const int id = engineId(synth, code);
+        EXPECT(id > 0);
         EXPECT(selectEngine(synth, id));
         PLOG_I(kTag, "part %d: %s / %s", kPart + 1, synth.getSynthName(kPart).c_str(), synth.getPatchName(kPart).c_str());
-        playEngine(code.c_str(), device, out, 4.0);
+        playEngine(code.c_str(), out, 4.0);
     }
 
     // ---- 2b. a project saved with a synth part on an engine that is not here (as from a Tracker+ with the
@@ -756,8 +540,8 @@ int main(int argc, char** argv)
         const uint8_t so = waitFileManager("open project", 120);
         EXPECT(so == fmLoadEnd || so == fmIdle);
         PLOG_I(kTag, "opened: part 1 is %s / %s", synth.getSynthName(kPart).c_str(), synth.getPatchName(kPart).c_str());
-        writeSynthLine(sequencer.getActualPattern());
-        playEngine("ACD-project", device, out, 3.0);
+        writeSynthLine();
+        playEngine("ACD-project", out, 3.0);
     }
 
     // ---- 3. effects
@@ -773,16 +557,11 @@ int main(int argc, char** argv)
         EXPECT(polypi::readWav(card + "/Samples/T8 Phrase.wav", gInput));
     }
     PtfxManager::initEffectList();
-    const std::vector<std::string> effects = listPtfx(platform.getFileSystem(), card);
-    PLOG_I(kTag, "%zu effect files in %s", effects.size(), SdPaths::effectsDir(platform.getFileSystem()).c_str());
+    const std::vector<std::string> effects = listPtfx(platform().getFileSystem(), card);
+    PLOG_I(kTag, "%zu effect files in %s", effects.size(), SdPaths::effectsDir(platform().getFileSystem()).c_str());
     EXPECT(effects.size() >= 11);
     for (const std::string& path : effects)
         runEffect(path, 0, out);
 
-    device.stop();
-    renderer.stop();
-    PLOG_I(kTag, "%s (%d failure(s))", failures == 0 ? "PASS" : "FAILED", failures);
-    polypi::logClose();
-    std::fflush(nullptr);
-    std::_Exit(failures == 0 ? 0 : 1);
+    finish();
 }
